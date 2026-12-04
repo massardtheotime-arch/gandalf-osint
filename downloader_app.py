@@ -501,9 +501,12 @@ def browser_cookie_access_problem(browser):
         os.listdir(path)
         return None
     except PermissionError:
-        return (f"macOS bloque l'accès aux cookies de {name}. Autorisez Gandalf OSINT dans "
-                "Réglages Système › Confidentialité et sécurité › Accès complet au disque, "
-                "puis relancez l'app.", True)
+        # An entry left over from an older (ad-hoc signed) version stays ticked but no
+        # longer matches this app, and re-ticking it doesn't help: it must be re-added.
+        return (f"macOS bloque l'accès aux cookies de {name}. Ouvrez Réglages Système › "
+                "Confidentialité et sécurité › Accès complet au disque. Si GandalfOSINT est déjà "
+                "dans la liste, sélectionnez-le et retirez-le avec « – ». Puis ajoutez-le avec « + » "
+                "(dossier Applications), vérifiez qu'il est coché et relancez l'app.", True)
 
 
 def remove_with_retry(path, attempts=8, delay=0.4):
