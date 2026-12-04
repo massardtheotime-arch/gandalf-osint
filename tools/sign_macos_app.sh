@@ -19,7 +19,15 @@ CERT_NAME="Gandalf OSINT Code Signing"
 WORK=$(mktemp -d)
 KEYCHAIN="$WORK/signing.keychain-db"
 KEYCHAIN_PASS=$(openssl rand -hex 16)
+ORIGINAL_KEYCHAINS=()
+while IFS= read -r kc; do
+  kc="${kc#"${kc%%[![:space:]]*}"}"; kc="${kc%\"}"; kc="${kc#\"}"
+  [ -n "$kc" ] && ORIGINAL_KEYCHAINS+=("$kc")
+done < <(security list-keychains -d user)
 cleanup() {
+  if [ ${#ORIGINAL_KEYCHAINS[@]} -gt 0 ]; then
+    security list-keychains -d user -s "${ORIGINAL_KEYCHAINS[@]}" || true
+  fi
   security delete-keychain "$KEYCHAIN" 2>/dev/null || true
   rm -rf "$WORK"
 }
@@ -31,6 +39,11 @@ security set-keychain-settings -lut 3600 "$KEYCHAIN"
 security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
 security import "$WORK/cert.p12" -k "$KEYCHAIN" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign >/dev/null
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" >/dev/null
+# codesign looks the private key up through the keychain search list (on CI
+# runners --keychain alone is not enough); restored by cleanup().
+security list-keychains -d user -s "$KEYCHAIN" ${ORIGINAL_KEYCHAINS[@]+"${ORIGINAL_KEYCHAINS[@]}"}
+echo "Signing identities in the temporary keychain:"
+security find-identity -p codesigning "$KEYCHAIN" | grep -E "^\s+[0-9]+\)" || true
 
 IDENTITY=$(security find-certificate -c "$CERT_NAME" -Z "$KEYCHAIN" | awk '/SHA-1/{print $3}')
 [ -n "$IDENTITY" ] || { echo "certificate '$CERT_NAME' not found in the .p12" >&2; exit 1; }
