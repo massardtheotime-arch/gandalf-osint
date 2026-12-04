@@ -478,6 +478,34 @@ def find_ffprobe(ffmpeg_path):
     return shutil.which("ffprobe")
 
 
+BROWSER_DATA_DIRS = {
+    "chrome": "~/Library/Application Support/Google/Chrome",
+    "firefox": "~/Library/Application Support/Firefox",
+    "safari": "~/Library/Containers/com.apple.Safari/Data/Library/Cookies",
+}
+BROWSER_NAMES = {"chrome": "Chrome", "firefox": "Firefox", "safari": "Safari"}
+
+
+def browser_cookie_access_problem(browser):
+    """macOS blocks reading another app's data folder unless this app has Full Disk
+    Access; yt-dlp then reports a misleading 'could not find ... cookies database'
+    (surfaced as 'failed to load cookies'). Detect that up front.
+    Returns (message, needs_full_disk_access) or None."""
+    if not IS_MACOS or not browser:
+        return None
+    name = BROWSER_NAMES.get(browser, browser)
+    path = os.path.expanduser(BROWSER_DATA_DIRS.get(browser, ""))
+    if not os.path.isdir(path):
+        return (f"Aucun profil {name} trouvé sur ce Mac : {name} n'est pas installé ou n'a jamais été ouvert.", False)
+    try:
+        os.listdir(path)
+        return None
+    except PermissionError:
+        return (f"macOS bloque l'accès aux cookies de {name}. Autorisez Gandalf OSINT dans "
+                "Réglages Système › Confidentialité et sécurité › Accès complet au disque, "
+                "puis relancez l'app.", True)
+
+
 def remove_with_retry(path, attempts=8, delay=0.4):
     """os.remove() that tolerates Windows briefly holding a lock on a file
     right after the process writing it (ffmpeg, yt-dlp) exits — without
@@ -674,6 +702,15 @@ class Api:
     def set_cookies_browser(self, browser):
         # browser = "safari" | "chrome" | "firefox" | ""
         self.cookies_browser = browser
+        problem = browser_cookie_access_problem(browser)
+        if not problem:
+            return {}
+        message, needs_settings = problem
+        return {"warning": message, "settings": needs_settings}
+
+    def open_privacy_settings(self):
+        if IS_MACOS:
+            subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"])
 
     def analyse_urls(self, urls_text):
         if self.analysing or self.running:
@@ -885,8 +922,15 @@ class Api:
         return {"cookiesfrombrowser": (self.cookies_browser,)}
 
     def _fetch_all(self, urls):
-        cookie_opts = self._cookie_opts()
         self._emit("log", f"🍪 Cookies: {self.cookies_browser or 'aucun'}")
+        problem = browser_cookie_access_problem(self.cookies_browser)
+        if problem:
+            self._emit("log", f"✗ {problem[0]}")
+            self.analysing = False
+            self._emit("analyse_done", 0)
+            self._emit("status", "Cookies inaccessibles — voir le message ci-dessus.")
+            return
+        cookie_opts = self._cookie_opts()
         ydl_opts = {"quiet": False, "no_warnings": False, "skip_download": True,
                     "ignoreerrors": True, "ignore_no_formats_error": True,
                     "remote_components": ["ejs:github"]}
