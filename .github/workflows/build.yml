@@ -201,6 +201,14 @@ jobs:
           test -d "dist/GandalfOSINT.app" && echo ".app found" || true
           ls -laR dist/GandalfOSINT.app/ 2>/dev/null | head -30 || true
 
+      # Same certificate for every release, so macOS keeps Full Disk Access
+      # (needed for browser cookies) across updates. See tools/sign_macos_app.sh.
+      - name: Sign APP
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: bash tools/sign_macos_app.sh dist/GandalfOSINT.app
+
       - name: Create macOS updater ZIP
         run: |
           rm -f "GandalfOSINT${SUFFIX}.zip"
@@ -242,7 +250,7 @@ jobs:
   release:
     name: GitHub Release
     needs: [build-windows, build-macos]
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && needs.build-windows.result == 'success' }}
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && needs.build-windows.result == 'success' && needs.build-macos.result == 'success' }}
     runs-on: ubuntu-latest
 
     steps:
