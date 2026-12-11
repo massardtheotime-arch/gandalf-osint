@@ -151,7 +151,30 @@ jobs:
       - name: Install dependencies
         run: |
           pip install pyinstaller "pywebview==5.4" yt-dlp openpyxl pillow "curl_cffi>=0.10" certifi
-          brew install ffmpeg create-dmg
+          brew install create-dmg
+          # Homebrew has no Intel (x86_64) bottles any more, so `brew install ffmpeg`
+          # would compile ffmpeg and its 17 dependencies from source (over an hour,
+          # then fails). The Intel build gets static ffmpeg/ffprobe instead.
+          if [ "$SUFFIX" = "-Intel" ]; then
+            FFBIN="$RUNNER_TEMP/ffbin"
+            mkdir -p "$FFBIN"
+            for tool in ffmpeg ffprobe; do
+              url=$(curl -fsSL --retry 3 "https://evermeet.cx/ffmpeg/info/$tool/release" \
+                    | python3 -c "import sys, json; print(json.load(sys.stdin)['download']['zip']['url'])")
+              echo "Downloading $url"
+              curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tool.zip" "$url"
+              unzip -oq "$RUNNER_TEMP/$tool.zip" -d "$FFBIN"
+              chmod +x "$FFBIN/$tool"
+              file "$FFBIN/$tool" | grep -q x86_64 || { echo "$tool is not an x86_64 binary"; exit 1; }
+            done
+            "$FFBIN/ffmpeg" -hide_banner -version | head -1
+            for enc in libx264 prores_ks aac libmp3lame; do
+              "$FFBIN/ffmpeg" -hide_banner -encoders | grep -qw "$enc" || { echo "ffmpeg lacks $enc"; exit 1; }
+            done
+            echo "$FFBIN" >> "$GITHUB_PATH"
+          else
+            brew install ffmpeg
+          fi
 
       - name: Bundle deno (universal binary arm64 + x86_64)
         run: |
