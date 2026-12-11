@@ -509,6 +509,25 @@ def browser_cookie_access_problem(browser):
                 "(dossier Applications), vérifiez qu'il est coché et relancez l'app.", True)
 
 
+# File names are capped at 255 bytes, and a Cyrillic or Arabic letter takes 2 (a
+# Telegram "title" is the whole post). Keep well under it: yt-dlp adds the id,
+# extension and temporary suffixes, and transcoding adds "_premiere" etc.
+TITLE_MAX_BYTES = 140
+XLSX_NAME_MAX_BYTES = 200
+
+
+def shorten_name(name, max_bytes=TITLE_MAX_BYTES):
+    """Cut a file name to max_bytes of UTF-8, between words when possible."""
+    encoded = name.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return name
+    cut = encoded[:max_bytes].decode("utf-8", "ignore")
+    space = cut.rfind(" ")
+    if space > len(cut) * 0.6:
+        cut = cut[:space]
+    return cut.rstrip(" .-_")
+
+
 def remove_with_retry(path, attempts=8, delay=0.4):
     """os.remove() that tolerates Windows briefly holding a lock on a file
     right after the process writing it (ffmpeg, yt-dlp) exits — without
@@ -1003,7 +1022,7 @@ class Api:
             self._emit("log", f"[{n}/{total}] {info.title[:60]}")
             ext = os.path.splitext(url.split("?", 1)[0])[1] or ".jpg"
             safe_title = re.sub(r'[\\/:*?"<>|]', "_", info.title).strip() or "image"
-            dest = os.path.join(self.output_dir, f"{safe_title[:150]}_{info.id}{ext}")
+            dest = os.path.join(self.output_dir, f"{shorten_name(safe_title)}_{info.id}{ext}")
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=30, context=SSL_CONTEXT) as resp, open(dest, "wb") as f:
                 shutil.copyfileobj(resp, f)
@@ -1014,7 +1033,7 @@ class Api:
             self._emit("log", f"[{n}/{total}] ✗ {e}")
 
     def _ydl_opts(self, spec, n, entry_index=None):
-        out = os.path.join(self.output_dir, "%(title)s_%(id)s.%(ext)s")
+        out = os.path.join(self.output_dir, f"%(title).{TITLE_MAX_BYTES}B_%(id).60B.%(ext)s")
         pp  = []
         if spec == "bestaudio/best":
             pp = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
@@ -1150,14 +1169,15 @@ class Api:
             if v is None: return ""
             if hasattr(v, "strftime"): v = v.strftime("%Y-%m-%d")
             return re.sub(r'[\\/:*?"<>|]', "-", str(v).strip())
-        return (f"{s(row.get('key'))}_{s(row.get('publication_localdate'))}_"
-                f"{s(row.get('description_short'))}")
+        return shorten_name(f"{s(row.get('key'))}_{s(row.get('publication_localdate'))}_"
+                            f"{s(row.get('description_short'))}", XLSX_NAME_MAX_BYTES)
 
     def _run_named(self, n, url, custom_name, total):
         self._last_file = None
         is_audio = self.xlsx_quality == "bestaudio/best"
         try:
-            out  = os.path.join(self.output_dir, f"{custom_name}.%(ext)s")
+            # "%" in a description must not be read as a yt-dlp template field
+            out  = os.path.join(self.output_dir, custom_name.replace("%", "%%") + ".%(ext)s")
             pp   = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
                      "preferredquality": "192"}] if is_audio else []
             opts = {
