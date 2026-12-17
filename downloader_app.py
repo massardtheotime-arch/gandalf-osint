@@ -7,8 +7,12 @@ import shutil
 import re
 import platform
 import time
+import random
+import math
+from email.utils import parsedate_to_datetime
 import urllib.error
 import urllib.request
+import urllib.parse
 import tempfile
 import zipfile
 import stat
@@ -38,6 +42,8 @@ IS_WINDOWS     = platform.system() == "Windows"
 IS_MACOS       = platform.system() == "Darwin"
 PRORES_PROFILE = "1"
 PRORES_EXT     = ".mov"
+DEFAULT_TRANSCODE_MODE = "mp4"
+YOUTUBE_PAUSE_SECONDS = 15 * 60
 VERSION_FALLBACK = "dev"
 RELEASE_API_URL = "https://api.github.com/repos/massardtheotime-arch/gandalf-osint/releases/latest"
 
@@ -566,63 +572,198 @@ def fmt_size(b):
     return f"{b/1_000_000:.0f} MB"
 
 
+def media_site(url):
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname or ""
+    except ValueError:
+        return ""
+    if parsed.scheme not in ("http", "https") or parsed.username is not None:
+        return ""
+    if host in ("t.me", "telegram.me", "www.t.me"):
+        return "Telegram"
+    if host in ("youtu.be", "www.youtu.be", "youtube.com", "youtube-nocookie.com") or host.endswith(
+            (".youtube.com", ".youtube-nocookie.com")):
+        return "YouTube"
+    if host == "tiktok.com" or host.endswith(".tiktok.com"):
+        return "TikTok"
+    if host in ("x.com", "www.x.com", "twitter.com", "www.twitter.com"):
+        return "X"
+    return ""
+
+
+class YouTubeDiagnostics:
+    """Keep only the reason for a failed extraction, without retaining yt-dlp logs."""
+
+    def __init__(self):
+        self.limited = False
+        self.retry_after = None
+        self.login = False
+        self.private = False
+
+    def debug(self, message):
+        pass
+
+    def warning(self, message):
+        text = message.lower()
+        self.limited |= bool(re.search(r"\bhttp(?: error)?[: ]+429\b|too many requests|rate limit exceeded", text))
+        self.login |= "sign in to confirm" in text or "login required" in text
+        self.private |= "private video" in text
+
+    error = warning
+
+    def record_exception(self, error):
+        """yt-dlp can wrap an HTTP error, including the server's Retry-After."""
+        seen = set()
+        while isinstance(error, BaseException) and id(error) not in seen:
+            seen.add(id(error))
+            self.warning(str(error))
+            if getattr(error, "status", None) == 429 or getattr(error, "code", None) == 429:
+                self.limited = True
+                response = getattr(error, "response", None)
+                headers = getattr(error, "headers", None) or getattr(response, "headers", None) or {}
+                value = str(headers.get("Retry-After", "")).strip()
+                try:
+                    seconds = int(value) if value.isdecimal() else (
+                        parsedate_to_datetime(value).timestamp() - time.time())
+                    if seconds > 0:
+                        self.retry_after = math.ceil(seconds)
+                except (ValueError, TypeError, OverflowError, OSError):
+                    pass
+            wrapped = getattr(error, "exc_info", None)
+            error = ((wrapped[1] if wrapped else None) or error.__cause__
+                     or getattr(error, "cause", None) or error.__context__)
+
+    def explain(self, browser):
+        if self.private:
+            return ("Cette vidéo YouTube est privée.",
+                    "Vérifiez que votre compte a accès à la vidéo avant de réessayer.")
+        if self.limited and self.login:
+            reason = "YouTube limite les requêtes et demande une connexion."
+        elif self.limited:
+            return ("YouTube limite temporairement les requêtes (429).",
+                    "Patientez avant de réessayer.")
+        elif self.login:
+            reason = "YouTube demande une connexion pour lire cette vidéo."
+        else:
+            return ("YouTube ne fournit aucune piste lisible.",
+                    "Vérifiez que la vidéo est disponible sur YouTube, puis réessayez.")
+        if browser:
+            help_text = f"Vérifiez votre connexion à YouTube dans {BROWSER_NAMES.get(browser, browser)}."
+        else:
+            help_text = ("Dans « Cookies du navigateur », sélectionnez le navigateur "
+                         "où vous êtes connecté à YouTube.")
+        if self.limited:
+            help_text += " Patientez avant de réessayer (erreur 429)."
+        return reason, help_text
+
+
+def telegram_unavailable_reason(url):
+    # Check the message itself before attributing a missing URL to a size limit.
+    post = re.fullmatch(r"/(?:s/)?([A-Za-z0-9_]+/\d+)/?", urllib.parse.urlsplit(url).path)
+    if post:
+        try:
+            embed = f"https://t.me/{post[1]}?embed=1"
+            with urllib.request.urlopen(embed, timeout=8, context=SSL_CONTEXT) as response:
+                page = response.read(512_000)
+            if re.search(rb'message_media_not_supported_label[^>]*>\s*Media is too big', page, re.I):
+                return "Cette vidéo est trop volumineuse pour le lecteur public de Telegram."
+        except OSError:
+            pass
+    return "Le lecteur public de Telegram ne fournit pas de vidéo pour ce lien."
+
+
+def video_format(fmt):
+    # Telegram often identifies a video by its container, without codecs.
+    codec = fmt.get("vcodec")
+    if codec:
+        return codec != "none"
+    return fmt.get("ext") in ("mp4", "webm", "mov", "mkv", "m4v", "flv", "avi")
+
+
+def require_video(info, *, incomplete=False):
+    """Reject audio-only responses before writing a file, including Excel imports."""
+    if info.get("formats") and not any(video_format(f) for f in info["formats"] if isinstance(f, dict)):
+        raise yt_dlp.utils.DownloadError(
+            "Aucune piste vidéo disponible. Choisissez Audio MP3 pour récupérer le son.")
+
+
+def tiktok_qualities(videos):
+    # Deduplicate CDN variants. The short edge is the quality for vertical clips.
+    sizes = {}
+    for fmt in videos:
+        w, h = fmt.get("width"), fmt.get("height")
+        if not w or not h or fmt.get("format_note") == "UNPLAYABLE":
+            continue
+        # Keep the best bitrate for a given short edge, including rotated copies.
+        quality = min(w, h)
+        if quality not in sizes or (fmt.get("tbr") or 0) > (sizes[quality].get("tbr") or 0):
+            sizes[quality] = fmt
+    choices = []
+    for quality in sorted(sizes, reverse=True):
+        fmt = sizes[quality]
+        dimensions = f"[width={fmt['width']}][height={fmt['height']}]"
+        choices.append({
+            "label": f"{quality}p", "badge": "VIDÉO", "audio": False,
+            "spec": (f"best{dimensions}/bestvideo{dimensions}+bestaudio/"
+                     f"bestvideo{dimensions}"),
+            "size": fmt_size(fmt.get("filesize") or fmt.get("filesize_approx")),
+        })
+    return choices
+
+
 class VideoInfo:
     def __init__(self, url, raw, entry_index=None):
         self.url         = url
         self.entry_index = entry_index
         self.id        = raw.get("id", "")
-        self.title     = raw.get("title", url[:60])
+        self.title     = raw.get("title") or url[:60]
+        self.local_path = None
         self.dur       = fmt_dur(raw.get("duration"))
         self.views     = fmt_views(raw.get("view_count"))
         self.channel   = raw.get("channel") or raw.get("uploader", "")
         self.thumb_url = raw.get("thumbnail", "")
         self.formats   = self._parse(raw)
         self.sel       = 0
+        self.completed = False
 
     def _parse(self, raw):
         out = []
-        formats = raw.get("formats", [])
-        for h in [2160, 1440, 1080, 720, 480, 360, 240, 144]:
-            vids = [f for f in formats
-                    if f.get("height") == h
-                    and f.get("vcodec", "none") not in ("none", None, "")]
+        formats = [f for f in raw.get("formats") or [] if isinstance(f, dict)]
+        videos = [f for f in formats if video_format(f)]
+        audio = [f for f in formats if not video_format(f)
+                 and f.get("acodec") not in ("none", None, "")]
+        site = media_site(self.url)
+        if site == "TikTok":
+            out = tiktok_qualities(videos)
+        heights = [] if out else [2160, 1440, 1080, 720, 480, 360, 240, 144]
+        for h in heights:
+            vids = [f for f in videos if f.get("height") == h]
             if vids:
                 best = max(vids, key=lambda f: f.get("tbr") or 0)
                 sz = best.get("filesize") or best.get("filesize_approx")
                 out.append({"label": f"{h}p", "badge": "VIDÉO",
                             "spec": f"bestvideo[height<={h}]+bestaudio/bestvideo[height<={h}]/best[height<={h}]/best",
                             "size": fmt_size(sz), "audio": False})
-        if not out:
-            # No format matched our standard height buckets (e.g. TikTok reports
-            # non-standard heights like 1024/1280) but real video streams may
-            # still exist — only treat this as an image post if there is no
-            # video-capable format at all.
-            has_video = any(f.get("vcodec", "none") not in ("none", None, "") for f in formats)
-            if has_video:
-                out.append({"label": "Meilleure", "badge": "VIDÉO",
-                            "spec": "bestvideo+bestaudio/best", "size": "", "audio": False})
-            else:
-                images = [f for f in formats
-                          if f.get("vcodec", "none") in ("none", None, "")
-                          and f.get("acodec", "none") in ("none", None, "")]
-                if images:
-                    best = max(images, key=lambda f: (f.get("width") or 0) * (f.get("height") or 0))
-                    sz = best.get("filesize") or best.get("filesize_approx")
-                    out.append({"label": "Image", "badge": "IMAGE",
-                                "spec": "best", "size": fmt_size(sz), "audio": False})
-                elif raw.get("thumbnail"):
-                    # Instagram photo posts (single or carousel item): yt-dlp exposes no
-                    # 'formats' for these, only a direct image URL via 'thumbnail'.
-                    out.append({"label": "Image", "badge": "IMAGE",
-                                "spec": "", "size": "", "audio": False,
-                                "direct_url": raw["thumbnail"]})
-                else:
-                    out.append({"label": "Meilleure", "badge": "VIDÉO",
-                                "spec": "bestvideo+bestaudio/best", "size": "", "audio": False})
-        audio = [f for f in formats
-                 if f.get("vcodec", "none") in ("none", None, "")
-                 and f.get("acodec", "none") not in ("none", None, "")]
-        if audio:
+        if not out and videos:
+            out.append({"label": "Meilleure", "badge": "VIDÉO",
+                        "spec": "bestvideo+bestaudio/best", "size": "", "audio": False})
+        # A YouTube thumbnail can survive a login challenge or rate limit.
+        youtube = site == "YouTube" or raw.get("extractor") == "youtube" or raw.get("extractor_key") == "Youtube"
+        if not videos and not audio and not youtube and site not in ("Telegram", "TikTok"):
+            images = [f for f in formats if f.get("ext") in ("jpg", "jpeg", "png", "webp", "avif")]
+            if images:
+                best = max(images, key=lambda f: (f.get("width") or 0) * (f.get("height") or 0))
+                out.append({"label": "Image", "badge": "IMAGE", "spec": "best",
+                            "size": fmt_size(best.get("filesize") or best.get("filesize_approx")),
+                            "audio": False})
+            elif raw.get("thumbnail") and not formats:
+                # Photo entries in Instagram carousels have no playable formats.
+                out.append({"label": "Image", "badge": "IMAGE",
+                            "spec": "", "size": "", "audio": False,
+                            "direct_url": raw["thumbnail"]})
+        if audio or (site in ("Telegram", "X", "TikTok") and
+                     any(f.get("acodec") != "none" for f in videos)):
             out.append({"label": "Audio MP3", "badge": "AUDIO",
                         "spec": "bestaudio/best", "size": "", "audio": True})
         return out
@@ -630,7 +771,68 @@ class VideoInfo:
     def to_dict(self):
         return {"url": self.url, "title": self.title, "dur": self.dur,
                 "views": self.views, "channel": self.channel,
-                "thumb_url": self.thumb_url, "formats": self.formats, "sel": self.sel}
+                "thumb_url": self.thumb_url, "formats": self.formats, "sel": self.sel,
+                "completed": self.completed,
+                "youtube": not self.local_path and media_site(self.url) == "YouTube"}
+
+
+class MediaProgress:
+    """Estimate progress across equally weighted items, including any conversion."""
+
+    def __init__(self, emit, index, total, convert=False):
+        self.emit = emit
+        self.index, self.total = index, total
+        self.download_share = 0.7 if convert else 1.0
+        self.split_tracks = False
+        self.fraction = 0
+        self.stage = None
+        self.sent_at = 0
+
+    def report(self, stage, fraction=None, detail="", *, force=False):
+        # A revised size estimate or a second stream must not rewind the bar.
+        if fraction is not None:
+            self.fraction = max(self.fraction, min(fraction, 1))
+        now = time.monotonic()
+        if not force and stage == self.stage and now - self.sent_at < 0.1:
+            return  # Limit synchronous calls into the webview.
+        self.stage, self.sent_at = stage, now
+        percent = 100 * (self.index - 1 + self.fraction) / self.total
+        self.emit("progress", {
+            "index": self.index, "total": self.total, "stage": stage, "detail": detail,
+            "percent": min(99, int(percent)), "indeterminate": fraction is None,
+        })
+
+    def download(self, data):
+        if data.get("status") not in ("downloading", "finished"):
+            return
+        size = data.get("total_bytes") or data.get("total_bytes_estimate")
+        received = data.get("downloaded_bytes")
+        fraction = None
+        if data["status"] == "finished":
+            fraction = 1
+        elif size and received is not None:
+            fraction = min(1, received / size)
+        elif data.get("fragment_count") and data.get("fragment_index") is not None:
+            fraction = data["fragment_index"] / data["fragment_count"]
+
+        # yt-dlp can report separate 0–100% sequences for video and audio.
+        info = data.get("info_dict") or {}
+        if info.get("acodec") == "none" and info.get("vcodec") != "none":
+            self.split_tracks = True
+        audio = info.get("vcodec") == "none"
+        stage = "Téléchargement audio" if audio else "Téléchargement"
+        if fraction is not None:
+            if self.split_tracks:
+                fraction = 0.9 + 0.1 * fraction if audio else 0.9 * fraction
+            fraction *= self.download_share
+        details = []
+        speed = data.get("speed")
+        if speed:
+            rate = f"{speed / 1e6:.1f} Mo/s" if speed >= 1e6 else f"{speed / 1e3:.0f} ko/s"
+            details.append(rate.replace(".", ","))
+        if data.get("eta"):
+            details.append(f"Reste ≈ {fmt_dur(data['eta'])}")
+        self.report(stage, fraction, "  ·  ".join(details), force=data["status"] == "finished")
 
 
 class Api:
@@ -639,14 +841,17 @@ class Api:
         self.output_dir     = os.path.expanduser("~/Downloads")
         self.ffmpeg_path    = find_ffmpeg()
         self._video_infos   = []
+        self._unavailable   = []
         self._xlsx_rows     = []
+        self._youtube_next_download = 0
+        self._youtube_pause_until = 0
         self._latest_update = None
         self._update_checking = False
         self._update_downloading = False
         self.running        = False
         self.analysing      = False
         self._last_file     = None
-        self.transcode_mode = "prores"
+        self.transcode_mode = DEFAULT_TRANSCODE_MODE
         self.xlsx_quality   = "bestvideo+bestaudio/best"
         self.cookies_file    = ""
         self.cookies_browser = ""   # "safari", "chrome", "firefox"
@@ -671,6 +876,7 @@ class Api:
             "ffmpeg_available":  bool(self.ffmpeg_path),
             "transcode_mode":    self.transcode_mode,
             "cookies_browser":   self.cookies_browser,
+            "youtube_pause_until": self._youtube_pause_until,
             "app_version":       APP_VERSION,
             "pending_update":    pending_update_status(),
         }
@@ -737,16 +943,59 @@ class Api:
     def analyse_urls(self, urls_text):
         if self.analysing or self.running:
             return
-        urls = [u.strip() for u in urls_text.splitlines() if u.strip()]
+        # Deduplicate sources before extraction, never the entries of a carousel.
+        queued = {info.url for info in self._video_infos}
+        urls = [url for url in dict.fromkeys(line.strip() for line in urls_text.splitlines())
+                if url and url not in queued]
         if not urls:
-            return
-        self._video_infos.clear()
+            return 0
         self.analysing = True
         threading.Thread(target=self._fetch_all, args=(urls,), daemon=True).start()
+        return len(urls)
+
+    def clear_results(self):
+        if self.analysing or self.running:
+            return False
+        self._video_infos.clear()
+        self._unavailable.clear()
+        return True
+
+    def remove_media(self, index):
+        if self.analysing or self.running or not 0 <= index < len(self._video_infos):
+            return False
+        del self._video_infos[index]
+        return True
+
+    def resolve_media(self, index, audio=False):
+        """Add only the item explicitly chosen by the user after an unavailable link."""
+        if self.running or self.analysing or not 0 <= index < len(self._unavailable):
+            return None
+        item = self._unavailable[index]
+        if not item:
+            return None
+        url, info = item
+        if audio:
+            if not info or not info.formats or not info.formats[0]["audio"]:
+                return None
+        else:
+            selected = self._window.create_file_dialog(
+                webview.OPEN_DIALOG, file_types=("Vidéos (*.mp4;*.mov;*.mkv;*.webm;*.m4v)",))
+            if not selected:
+                return None
+            path = selected[0]
+            if not self._has_video(path, strict=True):
+                return {"error": "Choisissez un fichier contenant une piste vidéo lisible."}
+            info = VideoInfo(url, {"title": os.path.basename(path), "duration": self._get_duration(path)})
+            info.local_path = path
+            info.formats = [{"label": "Vidéo locale", "badge": "VIDÉO", "audio": False,
+                             "size": fmt_size(os.path.getsize(path))}]
+        self._unavailable[index] = None
+        self._video_infos.append(info)
+        return {"info": info.to_dict()}
 
     def set_quality(self, card_idx, fmt_idx):
         card_idx, fmt_idx = int(card_idx), int(fmt_idx)
-        if 0 <= card_idx < len(self._video_infos):
+        if 0 <= card_idx < len(self._video_infos) and not self._video_infos[card_idx].completed:
             self._video_infos[card_idx].sel = fmt_idx
 
     def set_transcode(self, mode):
@@ -756,11 +1005,9 @@ class Api:
         self.xlsx_quality = spec
 
     def download_all(self):
-        if self.running or not self._video_infos:
-            return
-        self.running = True
-        self._emit("download_started")
-        threading.Thread(target=self._batch, daemon=True).start()
+        # Keep the original card indices, even when a carousel shares one URL.
+        pending = [(i, info) for i, info in enumerate(self._video_infos) if not info.completed]
+        self._start_batch(pending)
 
     def import_xlsx(self):
         result = self._window.create_file_dialog(
@@ -792,16 +1039,24 @@ class Api:
                 d = {norm[i]: row[i] for i in range(len(norm)) if i < len(row)}
                 if d.get("link") and str(d["link"]).startswith("http"):
                     self._xlsx_rows.append(d)
-            return {"filename": os.path.basename(path), "count": len(self._xlsx_rows)}
+            return {"filename": os.path.basename(path), "count": len(self._xlsx_rows),
+                    "youtube_count": sum(self._uses_youtube(row, True) for row in self._xlsx_rows)}
         except Exception as e:
             return {"error": str(e)}
 
     def download_xlsx(self):
-        if not self._xlsx_rows or self.running:
+        self._start_batch(list(enumerate(self._xlsx_rows)), xlsx=True)
+
+    def _start_batch(self, entries, xlsx=False):
+        if not entries or self.running or self.analysing:
             return
+        if self._youtube_paused():
+            entries = [(i, item) for i, item in entries if not self._uses_youtube(item, xlsx)]
+            if not entries:
+                return
         self.running = True
-        self._emit("download_started")
-        threading.Thread(target=self._batch_xlsx, daemon=True).start()
+        self._emit("download_started", len(entries))
+        threading.Thread(target=self._batch, args=(entries, xlsx), daemon=True).start()
 
     def choose_dir(self):
         result = self._window.create_file_dialog(
@@ -943,15 +1198,83 @@ class Api:
             return {}
         return {"cookiesfrombrowser": (self.cookies_browser,)}
 
+    def _youtube_paused(self):
+        return self._youtube_pause_until > time.time()
+
+    @staticmethod
+    def _uses_youtube(item, xlsx):
+        if xlsx:
+            return media_site(str(item.get("link", "")).strip()) == "YouTube"
+        return not item.local_path and media_site(item.url) == "YouTube"
+
+    def _check_youtube_limit(self, diagnostics, error=None):
+        if diagnostics is None:
+            return False
+        if error is not None:
+            diagnostics.record_exception(error)
+        if not diagnostics.limited:
+            return False
+        seconds = diagnostics.retry_after or YOUTUBE_PAUSE_SECONDS
+        self._youtube_pause_until = max(self._youtube_pause_until, time.time() + seconds)
+        self._emit("youtube_pause", self._youtube_pause_until)
+        self._emit("log", f"⏸ YouTube limite les requêtes. Pause de {fmt_dur(seconds)} avant un nouvel essai.")
+        return True
+
+    def _wait_for_youtube(self, n, total):
+        # Only the batch worker waits. Work on other sites counts towards the gap.
+        remaining = self._youtube_next_download - time.monotonic()
+        if remaining <= 0:
+            return
+        progress = MediaProgress(self._emit, n, total)
+        for seconds in range(math.ceil(remaining), 0, -1):
+            progress.report(f"YouTube dans {seconds} s", 0, force=True)
+            delay = self._youtube_next_download - time.monotonic()
+            if delay <= 0:
+                break
+            time.sleep(min(1, delay))
+
+    def _missing_media(self, url, info=None, diagnostics=None, deferred=False):
+        site = media_site(url)
+        audio_only = bool(info and info.formats and info.formats[0]["audio"])
+        help_text = ""
+        if deferred:
+            reason = "Analyse YouTube en attente."
+            help_text = "Réessayez ce lien à la fin de la pause."
+        elif site == "YouTube":
+            reason, help_text = (diagnostics or YouTubeDiagnostics()).explain(self.cookies_browser)
+        elif site == "Telegram":
+            reason = telegram_unavailable_reason(url)
+        elif site == "TikTok":
+            reason = ("TikTok ne fournit que le son pour ce lien." if audio_only
+                      else "TikTok ne fournit pas de vidéo pour ce lien.")
+        else:
+            self._emit("log", f"✗ Aucun média exploitable pour {url[:100]}")
+            return
+        self._unavailable.append((url, info))
+        self._emit("media_unavailable", {"index": len(self._unavailable) - 1, "site": site,
+                                        "url": url, "message": reason, "audio": audio_only,
+                                        "title": info.title if info else "", "help": help_text})
+        self._emit("log", f"⚠ {url[:100]} — {reason}")
+
     def _fetch_all(self, urls):
         self._emit("log", f"🍪 Cookies: {self.cookies_browser or 'aucun'}")
         problem = browser_cookie_access_problem(self.cookies_browser)
         if problem:
             self._emit("log", f"✗ {problem[0]}")
             self.analysing = False
-            self._emit("analyse_done", 0)
+            self._emit("analyse_done", len(self._video_infos))
             self._emit("status", "Cookies inaccessibles — voir le message ci-dessus.")
             return
+        # Retry unavailable links without invalidating other cards' import buttons.
+        retrying = set(urls)
+        waiting = set()
+        for index, item in enumerate(self._unavailable):
+            if item and item[0] in retrying:
+                if self._youtube_paused() and media_site(item[0]) == "YouTube":
+                    waiting.add(item[0])
+                    continue
+                self._unavailable[index] = None
+                self._emit("media_retry", index)
         cookie_opts = self._cookie_opts()
         ydl_opts = {"quiet": False, "no_warnings": False, "skip_download": True,
                     "ignoreerrors": True, "ignore_no_formats_error": True,
@@ -960,87 +1283,174 @@ class Api:
             ydl_opts["ffmpeg_location"] = os.path.dirname(self.ffmpeg_path)
         ydl_opts.update(cookie_opts)
         for i, url in enumerate(urls):
+            if url in waiting:
+                continue
             self._emit("status", f"Analyse [{i+1}/{len(urls)}] {url[:60]}")
             try:
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    raw = ydl.extract_info(url, download=False)
-                entries = raw.get("entries")
-                if raw.get("_type") == "playlist" and entries is not None:
-                    entries = list(entries)
-                    count = len(entries)
-                    for idx, entry in enumerate(entries, 1):
-                        info = VideoInfo(url, entry or {}, entry_index=idx)
-                        if count > 1:
-                            info.title = f"{info.title} ({idx}/{count})"
-                        self._video_infos.append(info)
-                        self._emit("video_analysed", info.to_dict())
-                else:
-                    info = VideoInfo(url, raw)
+                diagnostics = YouTubeDiagnostics() if media_site(url) == "YouTube" else None
+                if diagnostics and self._youtube_paused():
+                    self._missing_media(url, deferred=True)
+                    continue
+                options = dict(ydl_opts, logger=diagnostics) if diagnostics else ydl_opts
+                try:
+                    with yt_dlp.YoutubeDL(options) as ydl:
+                        raw = ydl.extract_info(url, download=False)
+                except Exception as exc:
+                    if not self._check_youtube_limit(diagnostics, exc):
+                        raise
+                    self._missing_media(url, diagnostics=diagnostics)
+                    continue
+                self._check_youtube_limit(diagnostics)
+                if not isinstance(raw, dict) or not raw:
+                    self._missing_media(url, diagnostics=diagnostics)
+                    continue
+                playlist = raw.get("_type") in ("playlist", "multi_video")
+                entries = list(raw.get("entries") or []) if playlist else [raw]
+                if not entries:
+                    self._missing_media(url, diagnostics=diagnostics)
+                    continue
+                for idx, entry in enumerate(entries, 1):
+                    if not isinstance(entry, dict) or not entry:
+                        self._emit("log", f"✗ Élément {idx} inaccessible pour {url[:100]}")
+                        continue
+                    info = VideoInfo(url, entry, entry_index=idx if playlist else None)
+                    if not info.formats or (info.formats[0]["audio"] and media_site(url) == "TikTok"):
+                        self._missing_media(url, info, diagnostics)
+                        continue
+                    if len(entries) > 1:
+                        info.title = f"{info.title} ({idx}/{len(entries)})"
                     self._video_infos.append(info)
                     self._emit("video_analysed", info.to_dict())
             except Exception as e:
-                self._emit("log", f"✗ Erreur analyse : {e}")
+                self._emit("log", f"✗ Erreur d’analyse pour {url[:100]} — {e}")
         self.analysing = False
         self._emit("analyse_done", len(self._video_infos))
-        self._emit("status", f"{len(self._video_infos)} vidéo(s) prête(s).")
 
-    def _batch(self):
-        total = len(self._video_infos)
-        for n, info in enumerate(self._video_infos, 1):
-            self._emit("status", f"[{n}/{total}] Téléchargement…")
-            self._run(n, info, total)
-        self._emit("status", f"Terminé — {total} fichier(s).")
-        self._emit("progress", 100)
-        self.running = False
-        self._emit("download_done")
+    def _batch(self, entries, xlsx=False):
+        total = len(entries)
+        removed_rows = 0
+        paused = 0
+        try:
+            for n, (index, item) in enumerate(entries, 1):
+                try:
+                    youtube = self._uses_youtube(item, xlsx)
+                    if youtube:
+                        if self._youtube_paused():
+                            paused += 1
+                            continue
+                        self._wait_for_youtube(n, total)
+                    try:
+                        if xlsx:
+                            url = str(item.get("link", "")).strip()
+                            success = self._run_named(n, url, self._build_name(item), total)
+                        else:
+                            success = self._run(n, item, total)
+                    finally:
+                        if youtube:
+                            self._youtube_next_download = time.monotonic() + random.randint(5, 10)
+                    if youtube and not success and self._youtube_paused():
+                        paused += 1
+                except Exception as e:
+                    self._emit("log", f"[{n}/{total}] ✗ {e}")
+                    success = False
+                if not success:
+                    continue
+                if xlsx:
+                    self._xlsx_rows.pop(index - removed_rows)
+                    removed_rows += 1
+                    self._emit("xlsx_remaining", {"count": len(self._xlsx_rows), "youtube": youtube})
+                else:
+                    item.completed = True
+                    self._emit("media_completed", index)
+        finally:
+            self.running = False
+            self._emit("download_done", {"paused": paused} if paused else None)
 
     def _run(self, n, info, total):
         self._last_file = None
         fmt = info.formats[info.sel]
+        if info.local_path:
+            try:
+                return self._export_local(n, info.local_path, total)
+            except OSError as e:
+                self._emit("log", f"[{n}/{total}] ✗ {e}")
+                return False
+        convert = self.transcode_mode != "none" and not fmt["audio"] and fmt["badge"] == "VIDÉO"
+        progress = MediaProgress(self._emit, n, total, convert)
         if fmt.get("direct_url"):
-            self._download_image(n, info, fmt, total)
-            return
+            return self._download_image(n, info, fmt, total, progress)
+        progress.report("Préparation")
         try:
-            opts = self._ydl_opts(fmt["spec"], n, entry_index=info.entry_index)
+            opts = self._ydl_opts(fmt["spec"], progress, entry_index=info.entry_index)
+            if not fmt["audio"] and media_site(info.url) in ("TikTok", "YouTube"):
+                opts["match_filter"] = require_video
             self._emit("log", f"[{n}/{total}] {info.title[:60]}")
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([info.url])
-            dl = self._last_file
-            if not dl or not os.path.isfile(dl):
-                raise FileNotFoundError("Fichier introuvable.")
-            tc = self.transcode_mode
-            if tc != "none" and not fmt["audio"] and self._has_video(dl):
-                self._transcode(n, dl, total, tc)
-            else:
-                self._emit("log", f"[{n}/{total}] ✓ {os.path.basename(dl)}")
+            return self._download_file(info.url, opts, progress, convert)
         except Exception as e:
             self._emit("log", f"[{n}/{total}] ✗ {e}")
+            return False
 
-    def _download_image(self, n, info, fmt, total):
+    def _download_file(self, url, opts, progress, convert, final_name=None):
+        n, total = progress.index, progress.total
+        diagnostics = None
+        if media_site(url) == "YouTube":
+            if self._youtube_paused():
+                return False
+            diagnostics = YouTubeDiagnostics()
+            opts["logger"] = diagnostics
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                if ydl.download([url]):
+                    raise OSError("Le téléchargement a échoué.")
+        except Exception as exc:
+            if self._check_youtube_limit(diagnostics, exc):
+                return False
+            raise
+        self._check_youtube_limit(diagnostics)
+        dl = self._last_file
+        if not dl or not os.path.isfile(dl) or not os.path.getsize(dl) or Path(dl).suffix in (".part", ".ytdl"):
+            raise OSError("Fichier téléchargé absent ou incomplet.")
+        if convert:
+            if not self._has_video(dl):
+                raise OSError("Aucune piste vidéo à convertir.")
+            return self._transcode(n, dl, total, self.transcode_mode, final_name=final_name, progress=progress)
+        self._emit("log", f"[{n}/{total}] ✓ {os.path.basename(dl)}")
+        return True
+
+    def _download_image(self, n, info, fmt, total, progress):
         url = fmt["direct_url"]
         try:
+            progress.report("Téléchargement de l’image")
             self._emit("log", f"[{n}/{total}] {info.title[:60]}")
             ext = os.path.splitext(url.split("?", 1)[0])[1] or ".jpg"
             safe_title = re.sub(r'[\\/:*?"<>|]', "_", info.title).strip() or "image"
             dest = os.path.join(self.output_dir, f"{shorten_name(safe_title)}_{info.id}{ext}")
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=30, context=SSL_CONTEXT) as resp, open(dest, "wb") as f:
-                shutil.copyfileobj(resp, f)
+                length = resp.headers.get("Content-Length", "")
+                size = int(length) if length.isdecimal() else 0
+                while chunk := resp.read(256 * 1024):
+                    f.write(chunk)
+                    if size:
+                        progress.report("Téléchargement de l’image", f.tell() / size)
+                if not f.tell() or (size and f.tell() != size):
+                    raise OSError("Image téléchargée incomplète.")
             self._last_file = dest
-            self._emit("progress", 100)
             self._emit("log", f"[{n}/{total}] ✓ {os.path.basename(dest)}")
+            return True
         except Exception as e:
             self._emit("log", f"[{n}/{total}] ✗ {e}")
+            return False
 
-    def _ydl_opts(self, spec, n, entry_index=None):
+    def _ydl_opts(self, spec, progress, entry_index=None):
         out = os.path.join(self.output_dir, f"%(title).{TITLE_MAX_BYTES}B_%(id).60B.%(ext)s")
         pp  = []
         if spec == "bestaudio/best":
             pp = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
         opts = {
             "format": spec, "outtmpl": out, "postprocessors": pp,
-            "progress_hooks":      [lambda d, _n=n: self._dl_hook(d, _n)],
-            "postprocessor_hooks": [self._pp_hook],
+            "progress_hooks":      [progress.download],
+            "postprocessor_hooks": [lambda d: self._pp_hook(d, progress)],
             "quiet": True, "no_warnings": False, "merge_output_format": "mp4",
             "remote_components": ["ejs:github"],
         }
@@ -1051,37 +1461,32 @@ class Api:
         opts.update(self._cookie_opts())
         return opts
 
-    def _dl_hook(self, d, n):
-        if d["status"] == "downloading":
-            try:
-                pct = float(d.get("_percent_str", "0%").strip().replace("%", ""))
-                self._emit("progress", pct * 0.7)
-            except ValueError:
-                pass
-            self._emit("status",
-                f"[{n}] {d.get('_percent_str','').strip()}  "
-                f"{d.get('_speed_str','?')}  ETA {d.get('_eta_str','?')}")
-
-    def _pp_hook(self, d):
+    def _pp_hook(self, d, progress):
+        if d["status"] == "started":
+            name = d.get("postprocessor", "")
+            if "Merger" in name:
+                progress.report("Fusion audio et vidéo")
+            elif "ExtractAudio" in name:
+                progress.report("Conversion MP3")
         if d["status"] == "finished":
             fp = (d.get("info_dict") or {}).get("filepath") or d.get("filename")
             if fp:
                 self._last_file = fp
 
-    def _has_video(self, path):
+    def _has_video(self, path, strict=False):
         ffprobe = find_ffprobe(self.ffmpeg_path)
         if not ffprobe:
-            return True
+            return not strict
         try:
             out = subprocess.check_output(
-                [ffprobe, "-v", "error", "-select_streams", "v:0",
+                [ffprobe, "-v", "error", "-select_streams", "V:0",
                  "-show_entries", "stream=codec_type",
                  "-of", "default=noprint_wrappers=1:nokey=1", path],
-                stderr=subprocess.DEVNULL, text=True,
+                stderr=subprocess.DEVNULL, text=True, timeout=20,
                 creationflags=SUBPROCESS_FLAGS)
             return "video" in out
         except Exception:
-            return True
+            return not strict
 
     def _get_duration(self, path):
         ffprobe = find_ffprobe(self.ffmpeg_path)
@@ -1097,13 +1502,54 @@ class Api:
         except Exception:
             return None
 
-    def _transcode(self, n, src, total, mode="prores", final_name=None):
+    def _export_local(self, n, src, total):
+        # Reserve a new destination. Never delete or overwrite the user's original.
+        original = Path(src)
+        if not original.is_file() or not original.stat().st_size:
+            raise OSError("Fichier local absent ou vide.")
+        mode = self.transcode_mode
+        if mode == "none":
+            MediaProgress(self._emit, n, total).report("Copie du fichier")
+        if mode == "none" and original.parent.resolve() == Path(self.output_dir).resolve():
+            self._emit("log", f"[{n}/{total}] ✓ {original.name} est déjà dans le dossier.")
+            return True
+        ext = {"none": original.suffix, "prores": "_prores.mov", "mp4": "_premiere.mp4"}[mode]
+        stem = shorten_name(original.stem)
+        for k in range(1000):
+            suffix = f" ({k})" if k else ""
+            dest = Path(self.output_dir) / f"{stem}{suffix}{ext}"
+            try:
+                dest.touch(exist_ok=False)
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise FileExistsError("Aucun nom de fichier disponible.")
+        try:
+            if mode == "none":
+                shutil.copyfile(src, dest)
+                self._emit("log", f"[{n}/{total}] ✓ {dest.name}")
+            elif not self._transcode(n, src, total, mode, local_target=str(dest)):
+                dest.unlink(missing_ok=True)
+                return False
+            return True
+        except OSError:
+            dest.unlink(missing_ok=True)
+            raise
+
+    def _transcode(self, n, src, total, mode=DEFAULT_TRANSCODE_MODE, final_name=None, local_target=None, progress=None):
+        # A local import starts directly at conversion, with no transfer to count.
+        progress = progress or MediaProgress(self._emit, n, total)
+        start = progress.download_share if progress.download_share < 1 else 0
+        stage = "Conversion ProRes" if mode == "prores" else "Conversion MP4"
+        progress.report(stage, start)
         folder = os.path.dirname(src)
         base   = os.path.splitext(src)[0]
         if mode == "prores":
             dst = (base + "_prores" + PRORES_EXT) if src.endswith(PRORES_EXT) else (base + PRORES_EXT)
             if final_name:
                 dst = os.path.join(folder, final_name + PRORES_EXT)
+            dst = local_target or dst
             self._emit("log", f"[{n}/{total}] ProRes 422 LT → {os.path.basename(dst)}")
             cmd = [self.ffmpeg_path, "-y", "-i", src,
                    "-c:v", "prores_ks", "-profile:v", PRORES_PROFILE,
@@ -1113,6 +1559,7 @@ class Api:
             dst = base + "_premiere.mp4" if src.endswith(".mp4") else base + ".mp4"
             if final_name:
                 dst = os.path.join(folder, final_name + ".mp4")
+            dst = local_target or dst
             self._emit("log", f"[{n}/{total}] MP4 H.264 → {os.path.basename(dst)}")
             cmd = [self.ffmpeg_path, "-y", "-i", src,
                    "-c:v", "libx264", "-preset", "slow", "-crf", "18",
@@ -1126,43 +1573,39 @@ class Api:
             tmp = None
 
         duration = self._get_duration(src)
+        cmd[1:1] = ["-nostats", "-loglevel", "error", "-progress", "pipe:2"]
         try:
             proc = subprocess.Popen(cmd, stderr=subprocess.PIPE,
-                                    universal_newlines=True, bufsize=1,
+                                    text=True, errors="replace", bufsize=1,
                                     creationflags=SUBPROCESS_FLAGS)
-            t_re = re.compile(r"time=(\d+):(\d+):(\d+)\.(\d+)")
             for line in proc.stderr:
-                m = t_re.search(line)
-                if m and duration:
-                    h, mn, s, cs = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
-                    pct = min((h*3600+mn*60+s+cs/100)/duration*100, 99)
-                    self._emit("progress", 70 + pct * 0.3)
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.isdigit():
+                    elapsed = int(value) / 1e6
+                    if duration and duration > 0:
+                        detail = f"{fmt_dur(elapsed) or '0:00'} / {fmt_dur(duration)}"
+                        progress.report(stage, start + (1 - start) * elapsed / duration, detail)
+                    else:
+                        progress.report(stage, detail=fmt_dur(elapsed))
             proc.wait()
             if proc.returncode == 0:
-                if tmp and os.path.isfile(tmp):
-                    if os.path.isfile(dst): os.remove(dst)
-                    os.rename(tmp, dst)
-                if os.path.abspath(src) != os.path.abspath(dst):
+                if not os.path.isfile(tmp or dst) or not os.path.getsize(tmp or dst):
+                    self._emit("log", f"[{n}/{total}] ✗ Fichier converti absent ou vide.")
+                    return False
+                if tmp:
+                    os.replace(tmp, dst)
+                self._last_file = dst
+                if not local_target and os.path.abspath(src) != os.path.abspath(dst):
                     if not remove_with_retry(src):
                         self._emit("log", f"[{n}/{total}] ⚠️  Fichier source non supprimé (verrouillé) : {os.path.basename(src)}")
                 lbl = "ProRes 422 LT" if mode == "prores" else "MP4 Premiere"
                 self._emit("log", f"[{n}/{total}] ✓ {lbl} : {os.path.basename(dst)}")
+                return True
             else:
                 self._emit("log", f"[{n}/{total}] ✗ ffmpeg erreur {proc.returncode}")
         except FileNotFoundError:
-            self._emit("log", "ffmpeg introuvable.")
-
-    def _batch_xlsx(self):
-        total = len(self._xlsx_rows)
-        for n, row in enumerate(self._xlsx_rows, 1):
-            url  = str(row.get("link", "")).strip()
-            name = self._build_name(row)
-            self._emit("status", f"[{n}/{total}] {name[:70]}")
-            self._run_named(n, url, name, total)
-        self._emit("status", f"Terminé — {total} fichier(s) (Excel).")
-        self._emit("progress", 100)
-        self.running = False
-        self._emit("download_done")
+            self._emit("log", "✗ ffmpeg introuvable.")
+        return False
 
     def _build_name(self, row):
         def s(v):
@@ -1175,6 +1618,9 @@ class Api:
     def _run_named(self, n, url, custom_name, total):
         self._last_file = None
         is_audio = self.xlsx_quality == "bestaudio/best"
+        convert = self.transcode_mode != "none" and not is_audio
+        progress = MediaProgress(self._emit, n, total, convert)
+        progress.report("Préparation")
         try:
             # "%" in a description must not be read as a yt-dlp template field
             out  = os.path.join(self.output_dir, custom_name.replace("%", "%%") + ".%(ext)s")
@@ -1182,26 +1628,23 @@ class Api:
                      "preferredquality": "192"}] if is_audio else []
             opts = {
                 "format": self.xlsx_quality, "outtmpl": out, "postprocessors": pp,
-                "progress_hooks":      [lambda d, _n=n: self._dl_hook(d, _n)],
-                "postprocessor_hooks": [self._pp_hook],
+                "progress_hooks":      [progress.download],
+                "postprocessor_hooks": [lambda d: self._pp_hook(d, progress)],
                 "quiet": True, "no_warnings": False,
                 "merge_output_format": "mp4", "restrictfilenames": False,
             }
             if self.ffmpeg_path:
                 opts["ffmpeg_location"] = os.path.dirname(self.ffmpeg_path)
+            if media_site(url) == "YouTube":
+                opts.update(self._cookie_opts())
+                opts["remote_components"] = ["ejs:github"]
+            if not is_audio and media_site(url) in ("TikTok", "YouTube"):
+                opts["match_filter"] = require_video
             self._emit("log", f"[{n}/{total}] {url[:70]}")
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([url])
-            dl = self._last_file
-            if not dl or not os.path.isfile(dl):
-                raise FileNotFoundError("Fichier introuvable.")
-            tc = self.transcode_mode
-            if tc != "none" and not is_audio and self._has_video(dl):
-                self._transcode(n, dl, total, tc, final_name=custom_name)
-            else:
-                self._emit("log", f"[{n}/{total}] ✓  {os.path.basename(dl)}")
+            return self._download_file(url, opts, progress, convert, final_name=custom_name)
         except Exception as e:
             self._emit("log", f"[{n}/{total}] ✗  {e}")
+            return False
 
 
 if __name__ == "__main__":

@@ -3,324 +3,305 @@
 <head>
 <meta charset="UTF-8"/>
 <title>Gandalf OSINT</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
-    --bg:       #0a0a0d;
-    --panel:    #0e0e14;
-    --card:     #111118;
-    --border:   #1c1c28;
-    --accent:   #d4a017;
-    --accent2:  #f0c040;
-    --text:     #e8e8f0;
-    --muted:    #4a4a6a;
-    --muted2:   #7a7a9a;
-    --green:    #4ade80;
-    --red:      #f87171;
-    --serif:    'Georgia','Times New Roman',serif;
-    --radius:   8px;
+    color-scheme:dark;
+    --bg:#0a0a0d; --panel:#0e0e14; --card:#15151d; --border:#292932;
+    --accent:#d4a017; --accent2:#f0c040; --gold:#e3b866;
+    --text:#e8e8f0; --muted:#a2a2b5; --green:#4ade80; --red:#f88;
+    --pad:clamp(20px,3vw,42px);
   }
-  * { box-sizing:border-box; margin:0; padding:0; }
-
+  * { box-sizing:border-box; margin:0; padding:0 }
+  [hidden] { display:none !important }
   body {
-    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    height:100vh; display:flex; flex-direction:column; overflow:hidden;
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
     background:var(--bg); color:var(--text);
-    display:flex; flex-direction:column;
-    height:100vh; overflow:hidden; font-size:13px;
   }
+  button,textarea { font:inherit; color:inherit; border:none; background:none }
+  button { display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer;
+    font-weight:550; border-radius:8px; transition:background .15s, color .15s, border-color .15s }
+  button:disabled { opacity:.55; cursor:default }
+  :focus-visible { outline:2px solid var(--accent2); outline-offset:3px }
+  ::selection { background:#755514; color:white }
+  ::-webkit-scrollbar { width:6px; height:6px }
+  ::-webkit-scrollbar-thumb { background:#373740; border-radius:4px }
+  .icon { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8;
+    stroke-linecap:round; stroke-linejoin:round }
+  .primary { background:linear-gradient(#f6cb61,#e6ab2b); color:#221706; font-weight:700;
+    padding:0 20px; min-height:39px; box-shadow:inset 0 1px #ffe7a4,0 2px 8px #0003 }
+  .primary:hover:enabled { background:linear-gradient(#ffdb83,#f0ba3a) }
+  .primary:active:enabled { background:var(--accent) }
+  .secondary { border:1px solid #34343e; background:var(--card); min-height:35px; padding:6px 12px; font-size:13px }
+  .secondary:hover:enabled,.q-btn:hover:enabled { border-color:#887040; background:#221e18 }
+  .subtle { font-size:13px; min-height:32px; color:var(--muted) }
+  .subtle:hover:enabled, a { color:var(--gold) }
+  .subtle .icon,.secondary .icon { width:16px; height:16px }
+  h2 { font-size:18px; line-height:1.4; letter-spacing:-.35px; font-weight:640;
+    display:flex; gap:10px; align-items:center }
+  h2 .icon { color:var(--gold); width:21px; height:21px }
+  .row { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px }
 
-  /* scrollable main */
-  .scroll-area {
-    flex:1; overflow-y:auto; overflow-x:hidden;
-    padding-bottom:70px;
+  /* Bandeau */
+  header { position:relative; flex:none; height:clamp(100px,14vw,164px); overflow:hidden;
+    display:flex; align-items:center; padding:0 var(--pad); background:var(--panel); border-bottom:1px solid #453623 }
+  .hero-gif {
+    position:absolute; right:0; height:100%; aspect-ratio:2.5; max-width:45%;
+    object-fit:cover; object-position:50% 42%; pointer-events:none;
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 42%);
+    mask-image:linear-gradient(90deg,transparent,#000 42%);
   }
-  .scroll-area::-webkit-scrollbar { width:4px; }
-  .scroll-area::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
-
-  /* ── HERO ── */
-  .hero {
-    display:flex; flex-direction:column;
-    align-items:center; padding:28px 20px 20px;
-    background:var(--panel);
-    border-bottom:1px solid var(--border);
+  .snow {
+    position:absolute; inset:0; pointer-events:none; overflow:hidden;
+    -webkit-mask-image:radial-gradient(ellipse 26% 50% at 30% 50%,#0002 50%,#000);
+    mask-image:radial-gradient(ellipse 26% 50% at 30% 50%,#0002 50%,#000);
   }
-  .hero-img {
-    width:200px; height:130px; object-fit:cover;
-    border-radius:6px; margin-bottom:14px;
+  .snow span {
+    position:absolute; top:-18px; height:calc(100% + 20px);
+    color:#fff; line-height:1; text-shadow:0 0 4px #e8f5ff66;
+    animation:snowfall linear infinite;
   }
-  .hero-title {
-    font-family:'Cinzel',var(--serif);
-    font-size:44px; font-weight:800; letter-spacing:1px; text-transform:uppercase;
-    line-height:1.1; margin-bottom:8px;
-    color:#e3b866;
+  @keyframes snowfall {
+    0% { transform:translate(0,0) }
+    50% { transform:translate(var(--drift),50%) }
+    100% { transform:translate(0,100%) }
+  }
+  .santa-hat { position:relative; width:clamp(48px,7vw,82px); margin-right:1.4vw; flex:none;
+    filter:drop-shadow(0 3px 4px #0008) }
+  .brand { position:relative; display:flex; flex-direction:column; align-items:center; gap:8px }
+  h1 {
+    font-family:'Cinzel',Georgia,'Times New Roman',serif;
+    font-size:clamp(28px,4.05vw,48px); font-weight:800; letter-spacing:1px; text-transform:uppercase;
+    line-height:1.1; color:#e3b866;
     background:linear-gradient(180deg,#f6dc97 0%,#eecc7e 32%,#dfb25e 64%,#c8964a 100%);
-    -webkit-background-clip:text; background-clip:text;
-    -webkit-text-fill-color:transparent;
-    filter:drop-shadow(0 2px 1px rgba(0,0,0,0.55)) drop-shadow(0 0 16px rgba(240,190,90,0.38));
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+    filter:drop-shadow(0 2px 1px #0009) drop-shadow(0 0 16px #f0be5a60);
   }
-  .hero-credit {
-    font-size:12px; color:var(--muted2); margin-bottom:6px;
-  }
-  .hero-credit a { color:var(--accent); text-decoration:none; }
-  .hero-credit a:hover { color:var(--accent2); }
-  .hero-tagline {
-    font-size:10px; letter-spacing:2.5px; color:var(--muted2);
-    text-transform:uppercase; margin-bottom:18px;
-  }
+  .tagline { display:flex; align-items:center; justify-content:center; gap:12px; width:97%;
+    font-size:10px; font-weight:550; letter-spacing:2.4px; text-transform:uppercase; color:#c8b48f }
+  .tagline::before,.tagline::after { content:""; height:1px; flex:1; background:linear-gradient(90deg,transparent,#ad8645) }
+  .tagline::after { transform:rotate(180deg) }
+  .tagline i { width:4px; height:4px; transform:rotate(45deg); background:var(--gold) }
+  .brand .credit { font-size:12px; color:var(--muted); line-height:1.4 }
+  .credit a { font-weight:550; text-underline-offset:3px; text-decoration-color:#876937 }
+  .credit a:hover { color:#ffe2a0; text-decoration-color:currentColor }
 
-  hr { border:none; border-top:1px solid var(--border); margin:0 0 16px; }
+  /* Sources et médias */
+  .workspace { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) clamp(278px,31%,370px) }
+  main,aside { overflow:auto; padding:var(--pad) }
+  main { display:flex; flex-direction:column; gap:28px }
+  main > * { flex:none }
+  .composer { background:var(--card); border:1px solid #363640; border-radius:13px; margin-top:15px; overflow:hidden }
+  .composer:focus-within { border-color:#b29251; box-shadow:0 0 0 3px #e3b86612 }
+  #url-input { width:100%; min-height:80px; height:clamp(96px,13vh,172px); padding:16px 18px 6px;
+    line-height:1.65; resize:vertical; display:block; outline:none; overflow-wrap:anywhere }
+  #url-input::placeholder { color:var(--muted) }
+  .input-actions { padding:10px 14px 14px 18px }
+  .platforms { display:flex; align-items:center; gap:clamp(10px,1.4vw,19px); color:#9393a7 }
+  .platforms svg { width:19px; height:19px; fill:currentColor }
+  .platforms svg:first-child { width:23px; height:23px }
+  #analyse-btn { min-width:137px }
+  #analyse-btn:disabled .icon { animation:spin 1s linear infinite }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  .count { padding:2px 8px; border-radius:6px; font-size:12px; color:var(--muted); background:#1e1e28 }
+  #results-section { display:flex; flex-direction:column; flex:1 0 auto; border-top:1px solid var(--border); padding-top:24px }
+  #empty { flex:1; min-height:184px; display:flex; align-items:center; justify-content:center;
+    flex-direction:column; text-align:center; gap:5px; padding:20px 0; font-size:13px; color:var(--muted) }
+  #empty svg { width:110px; height:86px; margin-bottom:8px }
+  #empty-title { color:#d7d7e2; font-size:16px; font-weight:600 }
+  .video-card,#xlsx-section { margin-top:16px; padding:15px; background:var(--panel);
+    border:1px solid var(--border); border-radius:12px; overflow-wrap:anywhere }
+  .vc-top { display:flex; gap:14px; align-items:center }
+  .vc-thumb { width:104px; height:62px; border-radius:6px; object-fit:cover; background:var(--card) }
+  .vc-info { min-width:0; flex:1 }
+  .remove-media { align-self:flex-start }
+  .vc-title { font-weight:600; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+  .vc-meta { font-size:12px; color:var(--muted); margin-top:4px }
+  .video-card.completed, #xlsx-section.completed { border-color:#286445; background:#102019 }
+  .completed .vc-title, .completed #xlsx-status { color:#cef6df }
+  .completion { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-top:7px;
+    color:#79e5a4; font-size:12px; font-weight:600 }
+  .completion::before { content:"✓"; display:grid; place-items:center; width:15px; height:15px;
+    background:#79e5a4; color:#102019; border-radius:50%; font-size:11px; line-height:1; font-weight:800 }
+  .completion small { font:inherit; font-weight:400; color:#abccbb }
+  .missing { border-color:#715c34; font-size:13px }
+  .missing p { color:var(--muted); margin:6px 0 12px }
+  .missing .row { justify-content:flex-start }
+  .missing .error { color:var(--red) }
+  .q-grid { display:flex; flex-wrap:wrap; gap:7px; margin-top:13px }
+  .q-btn { padding:5px 11px; border-radius:7px; border:1px solid #363640; background:var(--card);
+    font-size:12px; min-height:32px; gap:0; flex-direction:column }
+  .q-btn[aria-pressed=true] { border-color:#b3924b; color:#f2ce80; background:#e3b86616 }
+  .q-size { font-weight:400; color:var(--muted); font-size:11px }
+  #xlsx-status { font-weight:600; min-width:0; flex:1 }
+  #xlsx-section .q-grid::before { content:"Qualité"; color:var(--muted); font-size:13px; align-self:center; margin-right:3px }
+  #dl-xlsx-btn { margin-top:16px }
 
-  /* platform tabs */
-  .platform-tabs {
-    display:flex; flex-wrap:wrap; justify-content:center; gap:6px;
-  }
-  .ptab {
-    padding:5px 13px; border-radius:20px;
-    border:1px solid var(--border); background:transparent;
-    color:var(--muted2); font-size:12px;
-  }
+  /* Réglages */
+  aside { border-left:1px solid var(--border); background:var(--panel); padding-inline:clamp(18px,2.5vw,32px) }
+  #settings-title { min-height:35px }
+  .settings-group { margin-top:18px }
+  .settings-group + .settings-group { padding-top:17px; border-top:1px solid var(--border) }
+  h3 { font-weight:620; font-size:14px; margin-bottom:11px }
+  #folder { width:100%; justify-content:flex-start; padding:10px 12px; font-weight:450; gap:10px }
+  #folder .icon:first-child { width:19px; height:19px; color:var(--gold) }
+  #folder .icon:last-child { color:var(--muted) }
+  #folder-path-inline { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; text-align:left }
+  .choices { display:grid; gap:3px }
+  .choice { display:flex; align-items:center; gap:11px; padding:9px 11px; border-radius:8px;
+    cursor:pointer; border:1px solid transparent; font-size:13.5px; line-height:1.35 }
+  .choice:hover { background:var(--card) }
+  .choice:has(:checked) { background:#e3b86611; border-color:#876937; color:#efc778 }
+  .choice input { appearance:none; -webkit-appearance:none; width:16px; height:16px; flex:none;
+    cursor:inherit; border-radius:50%; border:1.5px solid #747486; display:grid; place-items:center }
+  .choice input:checked { border-color:var(--accent2) }
+  .choice input:checked::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--accent2) }
+  .choice small { display:block; font-size:12px; margin-top:2px; color:var(--muted) }
+  .choice em { font-size:12px; font-style:normal; margin-left:auto; color:var(--muted) }
+  #browsers .choice { padding-block:7px }
+  #browsers em { font-size:11px }
+  #browsers .recommended { color:var(--gold) }
+  .ck-warning { margin-top:10px; padding:12px; border-radius:8px; background:#d4a01712; color:#f1d18d; font-size:13px }
+  #ck-settings-btn { margin-top:10px; display:flex }
+  #settings-toggle { display:none }
+  .choice:has(:disabled) { cursor:default; opacity:.7 }
 
-  /* ── SECTIONS ── */
-  .section {
-    background:var(--panel);
-    border-bottom:1px solid var(--border);
-    padding:18px 24px;
+  /* Journal, progression et mises à jour */
+  footer { flex:none; position:relative; border-top:1px solid var(--border); background:var(--panel) }
+  #log-box { border-bottom:1px solid var(--border); padding:10px var(--pad); overflow:auto; max-height:20vh;
+    overflow-wrap:anywhere; font:12px/1.6 Menlo,Consolas,monospace; color:var(--muted) }
+  .log-ok { color:var(--green) }
+  .log-err,#xlsx-status.error { color:var(--red) }
+  .bottom-inner { display:flex; align-items:center; gap:18px; min-height:58px; padding:10px var(--pad) }
+  .status { display:flex; align-items:center; gap:10px; min-width:0; flex:1; font-size:13px; color:var(--muted) }
+  .status::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--green);
+    flex:none; box-shadow:0 0 0 4px #4ade8010 }
+  .status.busy::before { background:var(--accent2); box-shadow:none }
+  .status.error::before { background:var(--red); box-shadow:none }
+  #status-text { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+  #journal-btn[aria-expanded=true] { color:var(--gold) }
+  #journal-btn[aria-expanded=true] .arrow { transform:rotate(180deg) }
+  #journal-btn { padding-right:16px; border-right:1px solid var(--border); border-radius:0 }
+  /* Le suivi remplace le statut pendant le traitement et garde le journal accessible. */
+  #bottom-progress { flex:1; min-width:0; display:flex; align-items:center; gap:17px;
+    font-variant-numeric:tabular-nums; --shine:#ffdf93; --start:#b67c22 }
+  #bottom-progress:not([hidden]) ~ .status, #bottom-progress:not([hidden]) ~ #dl-btn,
+  #bottom-progress:not([hidden]) ~ #update-check-btn span { display:none }
+  #bottom-progress:not([hidden]) ~ #update-check-btn { width:32px }
+  #bottom-progress.complete { --start:#23985c; --shine:#87e4af }
+  .progress-number { flex:none; min-width:54px; text-align:center; color:var(--shine); font-size:15px; font-weight:600;
+    text-shadow:0 0 16px color-mix(in srgb,var(--shine) 30%,transparent) }
+  .progress-number .icon { width:22px; height:22px; vertical-align:middle; animation:spin 1.6s linear infinite }
+  .progress-number:not(.unknown) .icon, .progress-number.unknown span { display:none }
+  #progress-percent { font-size:28px; line-height:1; font-weight:700; letter-spacing:-1px; margin-right:3px }
+  #progress-percent::after { content:"%"; font-size:15px; letter-spacing:0; margin-left:3px }
+  .progress-info { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding-right:9px }
+  .progress-line { display:flex; align-items:baseline; gap:10px; font-size:12px; white-space:nowrap }
+  #progress-stage { font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis }
+  #progress-item { color:var(--shine) }
+  #progress-detail { margin-left:auto; color:var(--muted); overflow:hidden; white-space:pre; text-overflow:ellipsis; min-width:0 }
+  .progress-track { height:5px; background:#31313b; position:relative; border-radius:6px }
+  #bottom-progress-fill { position:relative; height:100%; width:0; border-radius:inherit;
+    background:linear-gradient(90deg,var(--start),var(--shine)); transition:width .24s ease-out }
+  #bottom-progress-fill::after { content:""; position:absolute; right:0; top:50%; width:8px; height:8px;
+    transform:translate(50%,-50%) rotate(45deg); background:#fff3d1; border:1px solid var(--shine);
+    box-shadow:0 0 9px var(--shine); border-radius:1px }
+  #bottom-progress.pending .progress-track::before { content:""; position:absolute; inset:0; border-radius:inherit;
+    background:linear-gradient(100deg,transparent 33%,#edc57588 50%,transparent 67%) 100% 0 / 300% 100%;
+    animation:scanning 1.6s linear infinite }
+  @keyframes scanning { to { background-position:0 0 } }
+  @media (max-width:850px) {
+    #bottom-progress { gap:12px }
+    .progress-line { gap:7px }
+    #progress-percent { font-size:24px }
   }
-  .section-sm { padding:14px 24px; }
+  @media (max-width:640px) {
+    #bottom-progress { order:-1; flex:1 0 100%; padding-block:4px }
+  }
+  @container progress (max-width:390px) {
+    #progress-detail { display:none }
+  }
+  @supports (container-type:inline-size) {
+    #bottom-progress { container:progress / inline-size }
+  }
+  #update-install-btn { background:#e3b86618; border-color:#b3924b; color:var(--gold) }
+  #update-toast { max-height:15vh; overflow:auto; overflow-wrap:anywhere; padding:9px var(--pad); background:#211d16; color:#efd193; font-size:13px }
+  #youtube-pause { display:flex; align-items:center; gap:10px; padding:9px var(--pad); font-size:13px;
+    background:#211d16; border-bottom:1px solid #4e4026; color:#efd193 }
+  #youtube-pause strong { white-space:nowrap; font-weight:600 }
+  #youtube-countdown { font-variant-numeric:tabular-nums; color:#ffe8b3 }
+  #youtube-pause span { color:#d5c8ae; font-size:12px }
+  #about { margin:auto; padding:24px; background:var(--panel); border:1px solid #674e25; border-radius:14px;
+    text-align:center; color:var(--muted); max-width:95vw }
+  #about::backdrop { background:#05050ad9 }
+  #about h2 { justify-content:center; font-family:'Cinzel',Georgia,serif; color:var(--gold); margin:16px 0 4px }
+  #about img { max-width:100%; border-radius:8px }
+  #about button { margin-top:18px }
 
-  /* URL input */
-  #url-input {
-    width:100%; padding:10px 12px;
-    background:var(--card); border:1px solid var(--accent);
-    border-radius:var(--radius); color:var(--text); font-size:13px;
-    font-family:inherit; resize:vertical; min-height:80px;
-    outline:none; transition:border-color 0.12s;
+  @media (max-height:839px) {
+    header { height:clamp(84px,12vw,110px) }
+    .brand { gap:4px }
+    main,aside { padding-block:18px }
+    main { gap:21px }
+    #results-section { padding-top:18px }
+    .settings-group { margin-top:12px }
+    .settings-group + .settings-group { padding-top:11px }
+    .choices { gap:2px }
+    .choice,#browsers .choice { padding-block:6px }
+    h3 { margin-bottom:7px }
   }
-  #url-input:focus { border-color:var(--accent2); }
-  #url-input::placeholder { color:var(--muted); }
-
-  .input-actions {
-    display:flex; align-items:center;
-    justify-content:space-between; margin-top:10px; gap:8px;
+  @media (max-width:850px) {
+    .bottom-inner { gap:12px }
+    .platforms { gap:10px }
+    .platforms svg { width:16px; height:16px }
+    .input-actions { padding:8px 10px 10px }
+    #analyse-btn { min-width:110px; padding:0 12px }
+    #update-check-btn span { display:none }
+    #update-check-btn { width:32px }
   }
-
-  /* ── BUTTONS ── */
-  .btn-gold {
-    padding:9px 20px; border-radius:10px;
-    background:var(--accent); color:#000;
-    border:none; font-weight:700; font-size:13px; cursor:pointer;
-    display:flex; align-items:center; gap:6px;
-    white-space:nowrap;
-    box-shadow:0 2px 0 rgba(0,0,0,0.25), 0 6px 16px rgba(212,160,23,0.25);
-    transition:transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  @media (max-width:759px) {
+    .workspace { display:flex; flex-direction:column; overflow:auto }
+    #settings-toggle { display:flex; flex:none; background:var(--panel); padding:10px var(--pad); border-radius:0;
+      border-bottom:1px solid var(--border); justify-content:flex-start; color:var(--gold) }
+    #settings-toggle .arrow { margin-left:auto }
+    #settings-toggle[aria-expanded=true] .arrow { transform:rotate(180deg) }
+    #settings-toggle[aria-expanded=false] ~ aside,#settings-title { display:none }
+    main { flex:1 0 auto; order:1 }
+    main,aside { overflow:visible }
+    aside { flex:none; border-left:none; border-bottom:1px solid var(--border); padding-top:0 }
+    .bottom-inner { flex-wrap:wrap; padding-block:6px; gap:6px 12px }
+    .status { min-width:100px }
   }
-  .btn-gold:hover { background:var(--accent2); transform:translateY(-1px); box-shadow:0 3px 0 rgba(0,0,0,0.25), 0 10px 22px rgba(212,160,23,0.35); }
-  .btn-gold:active { transform:translateY(1px); box-shadow:0 1px 0 rgba(0,0,0,0.25), 0 4px 10px rgba(212,160,23,0.25); }
-  .btn-gold:disabled { opacity:0.4; cursor:not-allowed; transform:none; box-shadow:none; }
-
-  .btn-outline {
-    padding:8px 16px; border-radius:10px;
-    background:var(--card); color:var(--accent);
-    border:1px solid var(--border); font-weight:600; font-size:12px;
-    cursor:pointer; display:flex; align-items:center; gap:5px;
-    white-space:nowrap;
-    transition:transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  @media (max-width:560px) {
+    header { height:80px }
+    .brand { gap:3px }
+    .santa-hat { width:9vw; margin-right:7px }
+    .hero-gif { max-width:clamp(80px,100% - 250px,45%) }
+    .tagline { letter-spacing:1.6px; gap:7px }
+    h1 { font-size:min(6vw,25px) }
+    h2 { font-size:16px; gap:6px }
+    .platforms { gap:9px }
+    #analyse-btn { flex:1; min-width:105px }
+    .input-actions { justify-content:center }
+    .vc-thumb { width:72px; height:52px }
+    #journal-btn { padding-right:8px; gap:4px }
+    #dl-btn,#update-install-btn { flex:1 0 100% }
+    .bottom-inner { gap:6px }
+    .status { min-width:55px }
   }
-  .btn-outline:hover { border-color:var(--accent); background:rgba(212,160,23,0.07); transform:translateY(-1px); }
-  .btn-outline:active { transform:translateY(1px); }
-  .btn-outline:disabled { opacity:0.4; cursor:not-allowed; transform:none; }
-
-  /* ── PROGRESS ── */
-  #progress-section { display:none; }
-  #status-text { font-size:11px; color:var(--muted2); min-height:14px; }
-  #log-box {
-    background:var(--card); border:1px solid var(--border);
-    border-radius:var(--radius); padding:9px; font-size:10.5px;
-    font-family:'Menlo','Courier New',monospace;
-    color:var(--muted2); max-height:120px; overflow-y:auto;
-    line-height:1.6; margin-top:8px; display:none;
+  @media (max-height:650px) {
+    main { padding-block:12px; gap:15px }
+    #results-section { padding-top:12px }
+    #url-input { min-height:60px; height:64px; padding-top:10px }
+    #empty { min-height:100px; padding:6px 0; gap:2px }
+    #empty svg { height:49px; margin-bottom:0 }
+    .composer { margin-top:10px }
   }
-  #log-box.visible { display:block; }
-  #log-box::-webkit-scrollbar { width:3px; }
-  #log-box::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
-  .log-ok  { color:var(--green); }
-  .log-err { color:var(--red); }
-
-  /* ── RESULTS ── */
-  #results-section { display:none; }
-  .results-label {
-    font-size:9px; letter-spacing:1.5px; color:var(--muted2);
-    text-transform:uppercase; margin-bottom:9px;
+  @media (prefers-reduced-motion:reduce) {
+    *,*::before,*::after { animation:none !important; transition:none !important }
+    .snow, .hero-gif, #about img { display:none }
   }
-  .video-card {
-    background:var(--card); border:1px solid var(--border);
-    border-radius:var(--radius); overflow:hidden; margin-bottom:8px;
-  }
-  .video-card:hover { border-color:rgba(212,160,23,0.3); }
-  .vc-top { display:flex; gap:12px; padding:11px; }
-  .vc-thumb {
-    width:88px; height:50px; border-radius:5px;
-    background:var(--bg); flex-shrink:0;
-    object-fit:cover; border:1px solid var(--border);
-  }
-  .vc-info { flex:1; min-width:0; }
-  .vc-title {
-    font-size:12px; font-weight:600; color:var(--text);
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:5px;
-  }
-  .vc-pills { display:flex; flex-wrap:wrap; gap:4px; }
-  .pill { font-size:10px; padding:2px 7px; border-radius:4px; border:1px solid var(--border); color:var(--muted2); }
-  .vc-quality { padding:0 11px 11px; }
-  .q-grid { display:flex; flex-wrap:wrap; gap:5px; }
-  .q-btn {
-    padding:5px 11px; border-radius:7px; border:1px solid var(--border);
-    background:var(--card); color:var(--muted2); font-size:10.5px;
-    cursor:pointer; font-family:inherit;
-    transition:transform 0.12s ease, border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
-  }
-  .q-btn:hover { border-color:var(--accent); color:var(--text); transform:translateY(-1px); }
-  .q-btn.sel { border-color:var(--accent); background:rgba(212,160,23,0.12); color:var(--accent); font-weight:600; box-shadow:0 3px 10px rgba(212,160,23,0.2); }
-  .q-size { font-size:9px; color:var(--muted); display:block; }
-
-  /* ── TRANSCODAGE ── */
-  .tc-label-row {
-    font-size:9px; letter-spacing:1.5px; color:var(--muted2);
-    text-transform:uppercase; margin-bottom:10px; font-weight:600;
-  }
-  .radio-list { display:flex; flex-direction:column; gap:8px; }
-  .radio-row {
-    display:flex; align-items:center; gap:9px; cursor:pointer;
-    color:var(--text); font-size:12.5px;
-  }
-  .radio-row input[type=radio] {
-    accent-color:var(--accent); width:14px; height:14px; cursor:pointer;
-  }
-
-  /* ── EXCEL SECTION ── */
-  .xlsx-grid { display:flex; flex-direction:column; gap:10px; }
-  .drop-zone {
-    border:1.5px dashed var(--border); border-radius:var(--radius);
-    padding:14px; text-align:center; cursor:pointer;
-    background:var(--card); transition:all 0.12s;
-  }
-  .drop-zone:hover, .drop-zone.drag-over { border-color:var(--accent); background:rgba(212,160,23,0.04); }
-  .drop-text { font-size:11px; color:var(--muted2); }
-  #xlsx-status { font-size:11px; color:var(--accent); min-height:14px; }
-
-  .xlsx-quality-label {
-    font-size:9px; letter-spacing:1.5px; color:var(--muted2);
-    text-transform:uppercase; margin-bottom:6px; font-weight:600;
-  }
-
-  /* ── STICKY BOTTOM BAR ── */
-  .bottom-bar {
-    position:fixed; bottom:0; left:0; right:0;
-    background:var(--panel);
-    border-top:1px solid var(--border);
-    z-index:50;
-  }
-  .bottom-progress {
-    height:3px; background:var(--border); overflow:hidden;
-    display:none;
-  }
-  .bottom-progress.visible { display:block; }
-  .bottom-progress-fill {
-    height:100%; width:0%;
-    background:linear-gradient(90deg,var(--accent),var(--accent2));
-    border-radius:0; transition:width 0.3s;
-  }
-  .bottom-inner {
-    display:flex; align-items:center;
-    padding:0 24px; height:54px; gap:12px;
-  }
-  .folder-btn {
-    display:flex; align-items:center; gap:7px; cursor:pointer;
-    flex:1; min-width:0;
-  }
-  .folder-path {
-    font-size:11px; color:var(--muted2);
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1;
-  }
-  .folder-change {
-    font-size:11px; color:var(--accent); cursor:pointer;
-    white-space:nowrap; background:none; border:none;
-    font-family:inherit; font-weight:600;
-  }
-  .folder-change:hover { color:var(--accent2); }
-
-  .ck-warning {
-    display:none; align-items:center; gap:12px; margin-top:12px;
-    padding:9px 12px; border-radius:var(--radius);
-    border:1px solid rgba(212,160,23,0.4); background:rgba(212,160,23,0.06);
-    font-size:11.5px; line-height:1.45; color:var(--text);
-  }
-  .ck-warning.visible { display:flex; }
-  .ck-warning span { flex:1; }
-
-  .btn-update {
-    padding:7px 14px; border-radius:10px;
-    background:var(--accent); color:#000;
-    border:none; font-weight:700; font-size:11.5px; cursor:pointer;
-    display:flex; align-items:center; gap:6px; white-space:nowrap;
-    animation:pulse-update 1.8s ease-in-out infinite;
-    transition:transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-  }
-  .btn-update:hover { background:var(--accent2); animation:none; transform:translateY(-1px); box-shadow:0 6px 16px rgba(212,160,23,0.35); }
-  .btn-update:active { transform:translateY(1px); }
-  .btn-update:disabled { opacity:0.6; cursor:not-allowed; animation:none; transform:none; box-shadow:none; }
-  @keyframes pulse-update {
-    0%, 100% { box-shadow:0 0 0 0 rgba(212,160,23,0.5); }
-    50% { box-shadow:0 0 0 6px rgba(212,160,23,0); }
-  }
-
-  .folder-row-inline {
-    display:flex; align-items:center; gap:9px;
-    padding:8px 11px; background:var(--card);
-    border:1px solid var(--border); border-radius:var(--radius);
-    cursor:pointer; transition:border-color 0.12s;
-  }
-  .folder-row-inline:hover { border-color:var(--accent); }
-  .folder-path-inline {
-    font-size:11px; color:var(--muted2);
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1;
-  }
-
-  .dl-status-text {
-    font-size:11px; color:var(--muted2);
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-    max-width:220px; display:none;
-  }
-  .dl-status-text.visible { display:block; }
-  .bottom-version {
-    color:var(--muted2); font-size:11px; font-weight:600;
-    min-width:36px; text-align:right; flex-shrink:0;
-  }
-
-  /* ── TOAST ── */
-  .toast {
-    position:fixed; right:18px; bottom:74px; transform:translateY(120px);
-    background:var(--card); border:1px solid var(--accent);
-    border-radius:8px; padding:14px 16px;
-    display:flex; align-items:center; gap:10px;
-    box-shadow:0 8px 32px rgba(0,0,0,0.5);
-    z-index:999; transition:transform 0.35s cubic-bezier(0.34,1.56,0.64,1);
-    pointer-events:auto;
-    max-width:380px;
-  }
-  .toast.show { transform:translateY(0); }
-  .toast-icon { font-size:20px; }
-  .toast-text { font-size:13px; font-weight:600; color:var(--accent); line-height:1.35; }
-  .toast-action {
-    padding:7px 11px; border-radius:8px; border:none;
-    background:var(--accent); color:#000; font-size:11px; font-weight:700;
-    cursor:pointer; white-space:nowrap; display:none;
-    box-shadow:0 2px 8px rgba(212,160,23,0.25);
-    transition:transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-  }
-  .toast-action:hover { background:var(--accent2); transform:translateY(-1px); box-shadow:0 4px 12px rgba(212,160,23,0.35); }
-  .toast-action:active { transform:translateY(1px); }
-
-  @keyframes spin { to { transform:rotate(360deg); } }
-  .spin { display:inline-block; animation:spin 0.8s linear infinite; }
 </style>
 <style>
   /* Cinzel (SIL OFL 1.1, Natanael Gama) — latin subset, embedded so the title looks the same on every OS */
@@ -329,165 +310,262 @@
 </style>
 </head>
 <body>
-
-<div class="scroll-area">
-
-  <!-- HERO -->
-  <div class="hero">
-    <img class="hero-img" src="gandalf.gif" alt="Gandalf">
-    <div class="hero-title">Gandalf OSINT</div>
-    <div class="hero-credit">Fait par <a href="#" onclick="pywebview.api.open_link('https://youtube.com/@theotimemassard?si=FFIVqWw1d5wMWeXq');return false;">Théotime Massard</a></div>
-    <div class="hero-tagline">Vidéos &bull; Audio &bull; OSINT</div>
-    <hr style="width:100%;margin:0 0 14px">
-    <div class="platform-tabs">
-      <span class="ptab">YouTube</span>
-      <span class="ptab">TikTok</span>
-      <span class="ptab">Instagram</span>
-      <span class="ptab">Twitter</span>
-      <span class="ptab">Facebook</span>
-      <span class="ptab">Vimeo</span>
-      <span class="ptab">Dailymotion</span>
-      <span class="ptab">Telegram</span>
-    </div>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 1 0-7-7l-1.8 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 1 0 7 7l1.8-1.7"/></symbol>
+    <symbol id="sheet" viewBox="0 0 24 24"><path d="M14 2H5v20h14V7ZM14 2v6h5M8 12h8m-8 4h8m-4-4v7"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="media" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="15" rx="3"/><path d="M7 3h10m-7 7 5 3.5-5 3.5z"/></symbol>
+    <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 5h10m5 0h3M3 12h3m5 0h10M3 19h10m5 0h3"/><circle cx="15.5" cy="5" r="2.5"/><circle cx="8.5" cy="12" r="2.5"/><circle cx="15.5" cy="19" r="2.5"/></symbol>
+    <symbol id="folder-icon" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7ZM2 10h20"/></symbol>
+    <symbol id="edit" viewBox="0 0 24 24"><path d="m4 16 13-13 4 4L8 20l-5 1Zm11-11 4 4"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/></symbol>
+    <symbol id="sync" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5M21 14a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/></symbol>
+    <symbol id="terminal" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+  </defs>
+</svg>
+<header>
+  <img class="hero-gif" src="gandalf.gif" alt="">
+  <div class="snow" aria-hidden="true"></div>
+  <svg class="santa-hat" viewBox="0 0 88 80" aria-hidden="true">
+    <defs>
+      <linearGradient id="velvet" x1="0" y1="0" x2=".85" y2=".7">
+        <stop stop-color="#ff6b54"/><stop offset=".5" stop-color="#e82d2b"/><stop offset="1" stop-color="#940a19"/>
+      </linearGradient>
+      <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#fff"/><stop offset=".55" stop-color="#fdf7ed"/><stop offset="1" stop-color="#c9bec0"/>
+      </linearGradient>
+    </defs>
+    <g transform="rotate(-12 47 44)">
+      <path fill="url(#velvet)" d="M10 34Q15 6 39 6Q57 6 64 23L76 57H22Q22 36 31 21Q22 23 10 34Z"/>
+      <path fill="#820e1d" d="M11 33Q26 13 38 16L28 28L31 21Q23 23 11 33Z"/>
+      <path fill="#ff8c6b" opacity=".55" d="M22 14Q46-5 59 19Q43 3 22 14M26 45Q27 33 36 25L31 44Z"/>
+      <path fill="#91091b" d="M40 50Q58 45 61 34Q62 44 54 50Z"/>
+      <path fill="url(#fur)" d="M17 55Q17 49 24 49Q28 45 35 47Q40 44 46 46Q52 44 58 46Q65 44 71 48Q80 46 81 54Q84 57 82 63Q83 70 75 70Q68 72 63 69Q57 71 50 68Q45 70 38 69Q31 72 26 70Q17 73 16 65Q13 60 17 55Z"/>
+      <path fill="url(#fur)" d="M5 29Q5 24 11 25Q14 22 18 26Q24 26 23 32Q27 37 21 41Q21 45 15 45Q10 49 7 44Q1 44 2 37Q-1 33 5 29Z"/>
+    </g>
+  </svg>
+  <div class="brand">
+    <h1>Gandalf OSINT</h1>
+    <div class="tagline">Vidéos <i></i> Audio <i></i> OSINT</div>
+    <div class="credit">Fait par <a href="https://youtube.com/@theotimemassard?si=FFIVqWw1d5wMWeXq"
+      title="Voir la chaîne YouTube de Théotime Massard"
+      onclick="pywebview.api.open_link(this.href); return false;">Théotime Massard</a></div>
   </div>
+</header>
 
-  <!-- URL INPUT -->
-  <div class="section">
-    <textarea id="url-input" placeholder="https://www.youtube.com/watch?v=…&#10;Coller une ou plusieurs URLs (une par ligne)"></textarea>
-    <div class="input-actions">
-      <button class="btn-gold" id="analyse-btn" onclick="doAnalyse()">+ Analyser</button>
-      <button class="btn-outline" onclick="doImportXlsx()">↑ Import .xlsx</button>
-    </div>
+<div class="workspace">
+  <button id="settings-toggle" aria-controls="settings" aria-expanded="false" onclick="toggleSettings()">
+    <svg class="icon"><use href="#sliders"/></svg>Réglages<svg class="icon arrow"><use href="#chevron"/></svg>
+  </button>
+  <main>
+    <section>
+      <div class="row">
+        <h2><svg class="icon"><use href="#link"/></svg><label for="url-input">Liens à analyser</label></h2>
+        <button class="secondary" id="import-btn" onclick="doImportXlsx()"><svg class="icon"><use href="#sheet"/></svg>Importer .xlsx</button>
+      </div>
+      <div class="composer">
+        <textarea id="url-input" spellcheck="false" placeholder="Collez un lien par ligne. Chaque analyse ajoute les médias à la liste."></textarea>
+        <div class="row input-actions">
+          <div class="platforms" aria-label="Plateformes compatibles">
+            <svg viewBox="0 0 24 24"><title>YouTube</title><path fill-rule="evenodd" d="M1 6Q2 4 12 4T23 6Q24 8 24 12T23 18Q22 20 12 20T1 18Q0 16 0 12T1 6M10 8v8l6-4Z"/></svg>
+            <svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.3"><title>Instagram</title><rect x="2" y="2" width="20" height="20" rx="6"/><circle cx="12" cy="12" r="4.6"/><circle cx="18" cy="6" r=".5"/></svg>
+            <svg viewBox="0 0 24 24"><title>TikTok</title><path d="M12 1h4q.5 5 6 6v4q-4 0-6-2v7a7 7 0 1 1-8-7v4a3 3 0 1 0 4 3Z"/></svg>
+            <svg viewBox="0 0 24 24"><title>X (Twitter)</title><path fill-rule="evenodd" d="M2 2h6l5 7 6-7h3l-8 9 8 11h-6l-6-8-7 8H.5l8.3-9.5Zm3 1.5L17 20.5h2L7 3.5Z"/></svg>
+            <svg viewBox="0 0 24 24"><title>Facebook</title><path d="M10 23a11 11 0 1 1 4 0v-8h3l.5-3H14V9q0-1.5 2-1.5h2V4.4Q10 3 10 9v3H7v3h3Z"/></svg>
+            <svg viewBox="0 0 24 24"><title>Telegram</title><path fill-rule="evenodd" d="M12 1a11 11 0 1 1 0 22 11 11 0 0 1 0-22M5 11.6Q3.4 12.3 5 13l3 1 8-5-6 6 5 3q1.4.8 1.8-.9L19 7q.3-1.5-1-.8Z"/></svg>
+            <svg viewBox="0 0 24 24"><title>Vimeo</title><path d="M0 8q8-9 9-1l2 8q1 2 5-5 2-4-3-2 3-8 9-5 4 4-8 17-6 6-8-4L4 9q0-2-3 0Z"/></svg>
+            <svg viewBox="0 0 24 24"><title>Dailymotion</title><path fill-rule="evenodd" d="m16 3 5-1v20h-5v-2a8 8 0 1 1 0-12Zm-5 7a4 4 0 1 0 0 8 4 4 0 1 0 0-8"/></svg>
+          </div>
+          <button class="primary" id="analyse-btn" onclick="doAnalyse()" title="Analyser (Ctrl ou ⌘ + Entrée)">
+            <svg class="icon"><use href="#search"/></svg><span>Analyser</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="results-section">
+      <div class="row">
+        <h2><svg class="icon"><use href="#media"/></svg>Médias <span class="count" id="results-count">0</span></h2>
+        <button class="subtle" id="clear-btn" hidden onclick="clearResults()">Vider la liste</button>
+      </div>
+      <div id="empty">
+        <svg viewBox="0 0 110 86" fill="none" stroke-linejoin="round" aria-hidden="true">
+          <g stroke-width="1.5">
+            <rect x="24" y="20" width="62" height="43" rx="7" fill="#1b1918" stroke="#635135" transform="rotate(-15 55 42)"/>
+            <rect x="24" y="22" width="62" height="43" rx="7" fill="#272118" stroke="#a18047" transform="rotate(-7 55 42)"/>
+            <rect x="23" y="28" width="64" height="44" rx="7" fill="#1b1918" stroke="#dab368"/>
+            <path d="M50 42 63 50 50 58Z" stroke="#e3b866" fill="#725931"/>
+          </g>
+          <path d="M92 8l1.6 6.5L99 16l-5.4 1.5L92 24l-1.6-6.5L85 16l5.4-1.5ZM12 54l1 5 4 1-4 1-1 5-1-5-4-1 4-1ZM69 3l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z" fill="#c29a52"/>
+        </svg>
+        <p id="empty-title">Aucun média pour le moment</p>
+        <p id="empty-help">Analysez vos liens pour choisir la qualité de chaque fichier.</p>
+      </div>
+      <section id="xlsx-section" hidden>
+        <div class="row">
+          <span id="xlsx-status" role="status"></span>
+          <button class="subtle" id="remove-xlsx" onclick="removeXlsx()">Retirer</button>
+        </div>
+        <div class="q-grid" id="xlsx-quality-grid" role="group" aria-label="Qualité des médias Excel">
+          <button class="q-btn" aria-pressed="true" onclick="setXlsxQuality('bestvideo+bestaudio/best',this)">Meilleure</button>
+          <button class="q-btn" aria-pressed="false" onclick="setXlsxQuality('bestvideo[height<=1080]+bestaudio/best[height<=1080]',this)">1080p</button>
+          <button class="q-btn" aria-pressed="false" onclick="setXlsxQuality('bestvideo[height<=720]+bestaudio/best[height<=720]',this)">720p</button>
+          <button class="q-btn" aria-pressed="false" onclick="setXlsxQuality('bestvideo[height<=480]+bestaudio/best[height<=480]',this)">480p</button>
+          <button class="q-btn" aria-pressed="false" onclick="setXlsxQuality('bestaudio/best',this)">Audio MP3</button>
+        </div>
+        <button class="primary" id="dl-xlsx-btn" onclick="doDownloadXlsx()">
+          <svg class="icon"><use href="#download"/></svg>Télécharger les liens Excel
+        </button>
+      </section>
+      <div id="video-cards"></div>
+      <div id="missing-media" aria-live="polite"></div>
+    </section>
+  </main>
+  <aside id="settings" aria-label="Réglages">
+    <h2 id="settings-title"><svg class="icon"><use href="#sliders"/></svg>Réglages</h2>
+    <section class="settings-group">
+      <h3>Dossier de destination</h3>
+      <button id="folder" class="secondary" onclick="chooseDir()" aria-label="Changer le dossier de destination">
+        <svg class="icon"><use href="#folder-icon"/></svg>
+        <span id="folder-path-inline">~/Downloads</span>
+        <svg class="icon"><use href="#edit"/></svg>
+      </button>
+    </section>
+    <section class="settings-group" role="radiogroup" aria-labelledby="format-title">
+      <h3 id="format-title">Format vidéo</h3>
+      <div class="choices">
+        <label class="choice">
+          <input type="radio" name="tc" value="none" onchange="setTc('none')">
+          <span>Original<small>Sans conversion</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="tc" value="prores" onchange="setTc('prores')">
+          <span>Apple ProRes 422 LT<small>Montage vidéo</small></span><em>.mov</em>
+        </label>
+        <label class="choice">
+          <input type="radio" name="tc" value="mp4" onchange="setTc('mp4')" checked>
+          <span>MP4 H.264<small>Compatible Premiere Pro</small></span><em>.mp4</em>
+        </label>
+      </div>
+    </section>
+    <section class="settings-group" role="radiogroup" aria-labelledby="cookies-title">
+      <h3 id="cookies-title">Cookies du navigateur</h3>
+      <div class="choices" id="browsers">
+        <label class="choice">
+          <input type="radio" name="ck" value="" onchange="setCookies('')" checked>
+          Aucun <em>Contenu public</em>
+        </label>
+        <label class="choice">
+          <input type="radio" name="ck" value="chrome" onchange="setCookies('chrome')">
+          Chrome <em class="recommended">Recommandé</em>
+        </label>
+        <label class="choice">
+          <input type="radio" name="ck" value="firefox" onchange="setCookies('firefox')">Firefox
+        </label>
+        <label class="choice" title="Nécessite l’accès complet au disque sur macOS">
+          <input type="radio" name="ck" value="safari" onchange="setCookies('safari')">Safari
+        </label>
+      </div>
+      <div class="ck-warning" id="ck-warning" role="alert" hidden>
+        <span id="ck-warning-text"></span>
+        <button class="secondary" id="ck-settings-btn" onclick="pywebview.api.open_privacy_settings()">Ouvrir les réglages</button>
+      </div>
+    </section>
+  </aside>
+</div>
+<footer>
+  <div id="update-toast" role="status" hidden></div>
+  <div id="youtube-pause" hidden>
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></svg>
+    <strong>YouTube en pause</strong>
+    <time id="youtube-countdown" role="timer"></time>
+    <span>Limite de requêtes atteinte. Réessayez à la fin du décompte.</span>
   </div>
-
-  <!-- PROGRESS + LOG -->
-  <div class="section section-sm" id="progress-section">
-    <div id="status-text"></div>
-    <div id="log-box"></div>
-  </div>
-
-  <!-- RESULTS -->
-  <div class="section" id="results-section">
-    <div class="results-label"><span id="results-count">0</span> vidéo(s) analysée(s)</div>
-    <div id="video-cards"></div>
-  </div>
-
-  <!-- DOSSIER DE SORTIE -->
-  <div class="section section-sm">
-    <div class="tc-label-row">Dossier de téléchargement</div>
-    <div class="folder-row-inline" onclick="chooseDir()">
-      <span>📁</span>
-      <span class="folder-path-inline" id="folder-path-inline">~/Downloads</span>
-      <button class="folder-change" onclick="event.stopPropagation();chooseDir()">Changer</button>
+  <div id="log-box" aria-label="Journal d’activité" tabindex="0" hidden></div>
+  <div class="bottom-inner">
+    <button id="journal-btn" class="subtle" aria-expanded="false" aria-controls="log-box" onclick="toggleLog()">
+      <svg class="icon"><use href="#terminal"/></svg>Journal<svg class="icon arrow"><use href="#chevron"/></svg>
+    </button>
+    <div id="bottom-progress" hidden title="Progression globale estimée. Chaque fichier compte autant dans la liste. Le temps restant concerne le transfert en cours.">
+      <div class="progress-number" aria-hidden="true">
+        <svg class="icon"><use href="#sync"/></svg><span id="progress-percent">0</span>
+      </div>
+      <div class="progress-info">
+        <div class="progress-line">
+          <span id="progress-stage" role="status"></span>
+          <span id="progress-item"></span>
+          <span id="progress-detail"></span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-label="Progression globale estimée" aria-valuemin="0" aria-valuemax="100">
+          <div id="bottom-progress-fill"></div>
+        </div>
+      </div>
     </div>
-  </div>
-
-  <!-- COOKIES -->
-  <div class="section section-sm">
-    <div class="tc-label-row">Cookies — YouTube, Instagram, TikTok…</div>
-    <div class="radio-list">
-      <label class="radio-row">
-        <input type="radio" name="ck" value="" onchange="setCookies('')" checked>
-        Aucun — contenu public uniquement
-      </label>
-      <label class="radio-row">
-        <input type="radio" name="ck" value="chrome" onchange="setCookies('chrome')">
-        Utiliser Chrome <span style="color:var(--accent)">★ recommandé</span>
-      </label>
-      <label class="radio-row">
-        <input type="radio" name="ck" value="firefox" onchange="setCookies('firefox')">
-        Utiliser Firefox
-      </label>
-      <label class="radio-row">
-        <input type="radio" name="ck" value="safari" onchange="setCookies('safari')">
-        Utiliser Safari <span style="color:var(--muted2)">(nécessite Accès complet au disque)</span>
-      </label>
-    </div>
-    <div class="ck-warning" id="ck-warning">
-      <span id="ck-warning-text"></span>
-      <button class="folder-change" id="ck-settings-btn" onclick="pywebview.api.open_privacy_settings()">Ouvrir les réglages</button>
-    </div>
-  </div>
-
-  <!-- TRANSCODAGE -->
-  <div class="section section-sm">
-    <div class="tc-label-row">Transcodage</div>
-    <div class="radio-list">
-      <label class="radio-row">
-        <input type="radio" name="tc" value="none" onchange="setTc('none')">
-        Aucun — garder le fichier source
-      </label>
-      <label class="radio-row">
-        <input type="radio" name="tc" value="prores" checked onchange="setTc('prores')">
-        Apple ProRes 422 LT&nbsp; <span style="color:var(--muted2)">(.mov)</span>
-      </label>
-      <label class="radio-row">
-        <input type="radio" name="tc" value="mp4" onchange="setTc('mp4')">
-        MP4 H.264 — compatible Premiere Pro&nbsp; <span style="color:var(--muted2)">(.mp4)</span>
-      </label>
-    </div>
-  </div>
-
-  <!-- EXCEL OPTIONS (visible après import) -->
-  <div class="section section-sm" id="xlsx-section" style="display:none">
-    <div class="xlsx-quality-label">Qualité — Import Excel</div>
-    <div class="q-grid" id="xlsx-quality-grid" style="margin-bottom:10px">
-      <button class="q-btn sel" onclick="setXlsxQuality('bestvideo+bestaudio/best',this)">Meilleure</button>
-      <button class="q-btn" onclick="setXlsxQuality('bestvideo[height<=1080]+bestaudio/best[height<=1080]',this)">1080p</button>
-      <button class="q-btn" onclick="setXlsxQuality('bestvideo[height<=720]+bestaudio/best[height<=720]',this)">720p</button>
-      <button class="q-btn" onclick="setXlsxQuality('bestvideo[height<=480]+bestaudio/best[height<=480]',this)">480p</button>
-      <button class="q-btn" onclick="setXlsxQuality('bestaudio/best',this)">Audio MP3</button>
-    </div>
-    <div id="xlsx-status"></div>
-    <button class="btn-gold" id="dl-xlsx-btn" onclick="doDownloadXlsx()" style="display:none;width:100%;justify-content:center;margin-top:8px">
-      ↓ Télécharger (Excel)
+    <div class="status" role="status"><span id="status-text">Prêt</span></div>
+    <button class="subtle" id="update-check-btn" title="Vérifier les mises à jour" aria-label="Vérifier les mises à jour" onclick="checkForUpdatesManual()">
+      <svg class="icon"><use href="#sync"/></svg><span>Vérifier les mises à jour</span>
+    </button>
+    <button class="secondary" id="update-install-btn" onclick="installUpdateNow()" hidden>Installer la mise à jour</button>
+    <button class="subtle" title="À propos de Gandalf OSINT" onclick="document.getElementById('about').showModal()">
+      <span id="bottom-version">dev</span><svg class="icon"><use href="#info"/></svg>
+    </button>
+    <button class="primary" id="dl-btn" onclick="doDownload()" hidden>
+      <svg class="icon"><use href="#download"/></svg><span>Télécharger</span>
     </button>
   </div>
-
-</div>
-
-<!-- TOAST -->
-<div class="toast" id="toast">
-  <span class="toast-icon">✅</span>
-  <span class="toast-text">Téléchargement terminé !</span>
-</div>
-
-<div class="toast" id="update-toast">
-  <span class="toast-icon">↻</span>
-  <span class="toast-text" id="update-toast-text">Redémarrez pour installer la mise à jour.</span>
-  <button class="toast-action" id="update-toast-action" onclick="installUpdateNow()">Installer</button>
-</div>
-
-<!-- BOTTOM BAR -->
-<div class="bottom-bar">
-  <div class="bottom-progress" id="bottom-progress">
-    <div class="bottom-progress-fill" id="bottom-progress-fill"></div>
-  </div>
-  <div class="bottom-inner">
-    <span class="dl-status-text" id="dl-status-text" style="flex:1"></span>
-    <button class="btn-gold" id="dl-btn" onclick="doDownload()" style="display:none">+ Télécharger</button>
-    <button class="btn-update" id="update-install-btn" onclick="installUpdateNow()" style="display:none">↻ Installer la mise à jour</button>
-    <button class="folder-change" id="update-check-btn" onclick="checkForUpdatesManual()">Maj</button>
-    <span class="bottom-version" id="bottom-version">v?</span>
-  </div>
-</div>
+</footer>
+<dialog id="about" aria-label="À propos de Gandalf OSINT">
+  <img src="gandalf.gif" alt="" width="250">
+  <h2>Gandalf OSINT</h2>
+  <form method="dialog"><button class="secondary">Fermer</button></form>
+</dialog>
 
 <script>
-let tcMode = 'prores';
 let videoInfos = [];
 let analysing = false;
 let downloading = false;
-let updateInfo = null;
+let editingMedia = false;
+const isBusy = () => analysing || downloading || editingMedia;
 let appReady = false;
+let hadErrors = false;
+let progressTimer, updateTimer;
+let youtubePauseTimer;
+let youtubePauseUntil = 0;
+let xlsxRemaining = 0;
+let xlsxYouTube = 0;
+const youtubePaused = () => Date.now() < youtubePauseUntil;
+const byId = id => document.getElementById(id);
+byId('about').querySelector('h2').after(document.querySelector('.brand .credit').cloneNode(true));
+const emptyTitle = byId('empty-title').textContent;
+const emptyHelp = byId('empty-help').textContent;
+
+// Les délais négatifs répartissent les flocons dès l'ouverture du bandeau.
+const snow = document.querySelector('.snow');
+for (let i = 0; i < 42; i++) {
+  const flake = document.createElement('span');
+  const crystal = i % 5 === 0;
+  flake.textContent = crystal ? '❄︎' : '•';
+  flake.style.left = ((i + Math.random()) * 100 / 42) + '%';
+  flake.style.fontSize = ((crystal ? 10 : 5) + Math.random() * 6) + 'px';
+  flake.style.opacity = 0.32 + Math.random() * 0.54;
+  flake.style.setProperty('--drift', (Math.random() * 44 - 22) + 'px');
+  flake.style.animationDuration = (5 + Math.random() * 6) + 's';
+  flake.style.animationDelay = (-Math.random() * 11) + 's';
+  snow.append(flake);
+}
 
 function initApp() {
   if (appReady || !window.pywebview || !pywebview.api) return;
   appReady = true;
   pywebview.api.get_initial_state().then(s => {
-    document.getElementById('folder-path-inline').textContent = s.output_dir;
-    document.getElementById('bottom-version').textContent = s.app_version || 'v?';
+    showFolder(s.output_dir);
+    byId('bottom-version').textContent = s.app_version || 'v?';
     if (s.transcode_mode) setTc(s.transcode_mode, false);
     if (s.cookies_browser) document.querySelectorAll('input[name=ck]').forEach(r => r.checked = r.value === s.cookies_browser);
+    if (s.youtube_pause_until) onYouTubePause(s.youtube_pause_until);
     if (s.pending_update) onUpdateDownloadDone(s.pending_update);
     setTimeout(checkForUpdatesSilently, 600);
   }).catch(() => {
@@ -502,11 +580,16 @@ window.addEventListener('load', () => {
 
 window.onEvent = (event, data) => {
   if      (event === 'video_analysed')   addVideoCard(data);
+  else if (event === 'media_unavailable') addMissingMedia(data);
+  else if (event === 'media_retry')      byId('missing-' + data)?.remove();
   else if (event === 'analyse_done')     onAnalyseDone(data);
-  else if (event === 'download_started') onDownloadStarted();
-  else if (event === 'download_done')    onDownloadDone();
+  else if (event === 'download_started') onDownloadStarted(data);
+  else if (event === 'media_completed')  markMediaCompleted(data);
+  else if (event === 'xlsx_remaining')   updateXlsxCount(data.count, data.youtube);
+  else if (event === 'download_done')    onDownloadDone(data);
+  else if (event === 'youtube_pause')    onYouTubePause(data);
   else if (event === 'progress')         setProgress(data);
-  else if (event === 'status')           setStatus(data);
+  else if (event === 'status' && (analysing || downloading)) setStatus(data);
   else if (event === 'log')              appendLog(data);
   else if (event === 'update_check_started') onUpdateCheckStarted(data);
   else if (event === 'update_check_result') onUpdateCheckResult(data);
@@ -518,153 +601,422 @@ window.onEvent = (event, data) => {
 };
 
 function setTc(mode, notify = true) {
-  tcMode = mode;
   document.querySelectorAll('input[name=tc]').forEach(r => r.checked = r.value === mode);
   if (notify) pywebview.api.set_transcode(mode);
 }
 
-function setXlsxQuality(spec, btn) {
-  document.querySelectorAll('#xlsx-quality-grid .q-btn').forEach(b => b.classList.remove('sel'));
-  btn.classList.add('sel');
-  pywebview.api.set_xlsx_quality(spec);
+function toggleSettings() {
+  const btn = byId('settings-toggle');
+  btn.setAttribute('aria-expanded', btn.getAttribute('aria-expanded') !== 'true');
+}
+
+function showFolder(path) {
+  byId('folder').title = path;
+  byId('folder').setAttribute('aria-label', 'Changer de dossier. Dossier actuel : ' + path);
+  byId('folder-path-inline').textContent = path.replace(/^\/Users\/[^/]+\//, '~/');
 }
 
 async function chooseDir() {
   const d = await pywebview.api.choose_dir();
-  if (d) document.getElementById('folder-path-inline').textContent = d;
-}
-
-function doAnalyse() {
-  const txt = document.getElementById('url-input').value.trim();
-  if (!txt || analysing) return;
-  videoInfos = [];
-  document.getElementById('video-cards').innerHTML = '';
-  document.getElementById('results-section').style.display = 'none';
-  document.getElementById('dl-btn').style.display = 'none';
-  document.getElementById('progress-section').style.display = 'block';
-  analysing = true;
-  const btn = document.getElementById('analyse-btn');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spin">◌</span> Analyse…';
-  pywebview.api.analyse_urls(txt);
-}
-
-function onAnalyseDone(count) {
-  analysing = false;
-  const btn = document.getElementById('analyse-btn');
-  btn.disabled = false;
-  btn.innerHTML = '+ Analyser';
-  document.getElementById('results-count').textContent = count;
-  if (count > 0) {
-    document.getElementById('results-section').style.display = 'block';
-    document.getElementById('dl-btn').style.display = 'flex';
-  }
-}
-
-function addVideoCard(info) {
-  videoInfos.push(info);
-  const idx = videoInfos.length - 1;
-  const card = document.createElement('div');
-  card.className = 'video-card';
-  card.id = 'vc-' + idx;
-
-  const pills = [info.dur, info.views, info.channel].filter(Boolean)
-    .map(p => `<span class="pill">${p}</span>`).join('');
-
-  const thumbEl = info.thumb_url
-    ? `<img class="vc-thumb" src="${info.thumb_url}" onerror="this.style.display='none'">`
-    : `<div class="vc-thumb" style="display:flex;align-items:center;justify-content:center;font-size:20px">🎬</div>`;
-
-  const qualityBtns = info.formats.map((f, fi) =>
-    `<button class="q-btn${fi===0?' sel':''}" onclick="selectQuality(${idx},${fi},this)">
-      ${f.label}${f.size?`<span class="q-size">${f.size}</span>`:''}
-    </button>`
-  ).join('');
-
-  card.innerHTML = `
-    <div class="vc-top">
-      ${thumbEl}
-      <div class="vc-info">
-        <div class="vc-title" title="${info.title}">${info.title}</div>
-        <div class="vc-pills">${pills}</div>
-      </div>
-    </div>
-    <div class="vc-quality"><div class="q-grid">${qualityBtns}</div></div>`;
-  document.getElementById('video-cards').appendChild(card);
-}
-
-function selectQuality(cardIdx, fmtIdx, btn) {
-  document.getElementById('vc-'+cardIdx).querySelectorAll('.q-btn').forEach(b => b.classList.remove('sel'));
-  btn.classList.add('sel');
-  pywebview.api.set_quality(cardIdx, fmtIdx);
-}
-
-function doDownload() {
-  if (downloading || videoInfos.length === 0) return;
-  pywebview.api.download_all();
-}
-
-function onDownloadStarted() {
-  downloading = true;
-  ['dl-btn','dl-xlsx-btn'].forEach(id => {
-    const b = document.getElementById(id);
-    if (b && b.style.display !== 'none') b.disabled = true;
-  });
-  document.getElementById('analyse-btn').disabled = true;
-  document.getElementById('log-box').classList.add('visible');
-  document.getElementById('bottom-progress').classList.add('visible');
-  document.getElementById('dl-status-text').classList.add('visible');
-}
-
-function onDownloadDone() {
-  downloading = false;
-  ['dl-btn','dl-xlsx-btn'].forEach(id => {
-    const b = document.getElementById(id);
-    if (b) b.disabled = false;
-  });
-  document.getElementById('analyse-btn').disabled = false;
-  setProgress(100);
-  setTimeout(() => {
-    document.getElementById('bottom-progress').classList.remove('visible');
-    document.getElementById('dl-status-text').classList.remove('visible');
-    document.getElementById('dl-status-text').textContent = '';
-    setProgress(0);
-  }, 1500);
-  showToast();
-}
-
-async function doImportXlsx() {
-  const res = await pywebview.api.import_xlsx();
-  if (!res) return;
-  const el  = document.getElementById('xlsx-status');
-  const btn = document.getElementById('dl-xlsx-btn');
-  document.getElementById('xlsx-section').style.display = 'block';
-  if (res.error) {
-    el.textContent = '✗ ' + res.error;
-    el.style.color = 'var(--red)';
-    btn.style.display = 'none';
-  } else {
-    el.textContent = `✓ ${res.filename} — ${res.count} liens`;
-    el.style.color = 'var(--green)';
-    btn.style.display = 'flex';
-  }
-}
-
-function doDownloadXlsx() {
-  if (downloading) return;
-  pywebview.api.download_xlsx();
+  if (d) showFolder(d);
 }
 
 async function setCookies(browser) {
   const res = await pywebview.api.set_cookies_browser(browser);
-  const box = document.getElementById('ck-warning');
-  if (res && res.warning) {
-    document.getElementById('ck-warning-text').textContent = res.warning;
-    document.getElementById('ck-settings-btn').style.display = res.settings ? '' : 'none';
-    box.classList.add('visible');
-  } else {
-    box.classList.remove('visible');
+  if (document.querySelector('input[name=ck]:checked').value !== browser) return;
+  const box = byId('ck-warning');
+  box.hidden = !res?.warning;
+  if (!box.hidden) {
+    byId('ck-warning-text').textContent = res.warning;
+    byId('ck-settings-btn').hidden = !res.settings;
+    box.scrollIntoView({block:'nearest'});
   }
+}
+
+function selectButton(btn) {
+  for (const option of btn.parentElement.children) {
+    option.setAttribute('aria-pressed', option === btn);
+  }
+}
+
+function setXlsxQuality(spec, btn) {
+  selectButton(btn);
+  pywebview.api.set_xlsx_quality(spec);
+}
+
+function onYouTubePause(until) {
+  clearInterval(youtubePauseTimer);
+  youtubePauseUntil = until * 1000;
+  const banner = byId('youtube-pause');
+  const tick = () => {
+    const seconds = Math.ceil((youtubePauseUntil - Date.now()) / 1000);
+    if (seconds <= 0) {
+      clearInterval(youtubePauseTimer);
+      banner.hidden = true;
+      updateControls();
+      return;
+    }
+    const minutes = Math.floor(seconds / 60);
+    byId('youtube-countdown').textContent = minutes + ' min ' + String(seconds % 60).padStart(2, '0') + ' s';
+  };
+  banner.hidden = false;
+  youtubePauseTimer = setInterval(tick, 1000);
+  tick();
+  updateControls();
+}
+
+function pendingCount(availableOnly = false) {
+  const excludeYouTube = availableOnly && youtubePaused();
+  return videoInfos.filter(info => !info.completed && !(excludeYouTube && info.youtube)).length;
+}
+
+function updateControls() {
+  const busy = isBusy();
+  const pending = pendingCount();
+  const available = pendingCount(true);
+  for (const id of ['analyse-btn','import-btn','dl-btn','dl-xlsx-btn','clear-btn','remove-xlsx','folder','update-install-btn']) {
+    byId(id).disabled = busy;
+  }
+  document.querySelectorAll('.q-btn, .choice input, .missing button, .remove-media').forEach(el => el.disabled = busy);
+  if (youtubePaused()) document.querySelectorAll('.missing .retry').forEach(btn => btn.disabled = true);
+  byId('dl-xlsx-btn').disabled = busy || (youtubePaused() && xlsxRemaining === xlsxYouTube);
+  byId('analyse-btn').querySelector('span').textContent = analysing ? 'Analyse…' : 'Analyser';
+  byId('analyse-btn').querySelector('use').setAttribute('href', analysing ? '#sync' : '#search');
+  byId('results-count').textContent = videoInfos.length;
+  byId('results-count').hidden = !byId('xlsx-section').hidden;
+  const missing = byId('missing-media').childElementCount;
+  byId('clear-btn').hidden = !videoInfos.length && !missing;
+  byId('dl-btn').hidden = analysing || downloading || !pending;
+  byId('dl-btn').disabled = busy || !available;
+  if (!downloading) byId('bottom-progress').hidden = true;
+  byId('dl-btn').querySelector('span').textContent = 'Télécharger (' + (available || pending) + ')';
+  byId('empty').hidden = !!(videoInfos.length || missing) || !byId('xlsx-section').hidden;
+  byId('empty-title').textContent = analysing ? 'Analyse en cours…' : emptyTitle;
+  byId('empty-help').textContent = analysing ? 'Les médias apparaîtront ici.' : emptyHelp;
+  byId('status-text').parentElement.classList.toggle('busy', busy);
+}
+
+async function editMedia(action) {
+  if (isBusy()) return;
+  editingMedia = true;
+  updateControls();
+  try {
+    if (await action()) {
+      hadErrors = false;
+      updateMediaStatus();
+    }
+  } catch (e) {
+    appendLog('✗ Impossible de modifier la liste. ' + e.message);
+    setStatus('Erreur dans le journal');
+  } finally {
+    editingMedia = false;
+    updateControls();
+  }
+}
+
+function clearResults() {
+  return editMedia(async () => {
+    if (!await pywebview.api.clear_results()) return;
+    videoInfos = [];
+    byId('video-cards').replaceChildren();
+    byId('missing-media').replaceChildren();
+    return true;
+  });
+}
+
+byId('url-input').addEventListener('keydown', event => {
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+    event.preventDefault();
+    doAnalyse();
+  }
+});
+
+async function doAnalyse(urls = byId('url-input').value) {
+  if (isBusy()) return;
+  const txt = urls.trim();
+  if (!txt) {
+    byId('url-input').focus();
+    setStatus('Collez un lien pour lancer l’analyse.');
+    return;
+  }
+  hadErrors = false;
+  analysing = true;
+  updateControls();
+  setStatus('Analyse en cours…');
+  try {
+    const started = await pywebview.api.analyse_urls(txt);
+    if (!started) {
+      analysing = false;
+      updateControls();
+      setStatus(started === 0 ? 'Ces liens sont déjà dans la liste.' : 'Une opération est en cours.');
+    }
+  } catch (e) {
+    appendLog('✗ Impossible de lancer l’analyse. ' + e.message);
+    onAnalyseDone(videoInfos.length);
+  }
+}
+
+function onAnalyseDone(count) {
+  analysing = false;
+  updateControls();
+  if (!count) {
+    byId('empty-title').textContent = 'Aucun média trouvé';
+    byId('empty-help').textContent = 'Vérifiez les liens et consultez le journal pour plus de détails.';
+  }
+  updateMediaStatus();
+}
+
+function updateMediaStatus() {
+  const pending = pendingCount();
+  const completed = videoInfos.length - pending;
+  const missing = byId('missing-media').childElementCount;
+  const parts = [];
+  if (pending) parts.push(pending + ' à télécharger');
+  if (completed) parts.push(completed === 1 ? '1 terminé' : completed + ' terminés');
+  if (missing) parts.push(missing + ' à vérifier');
+  setStatus(parts.join(' · ') || 'Prêt');
+}
+
+function addMissingMedia(data) {
+  const card = document.createElement('article');
+  card.id = 'missing-' + data.index;
+  card.className = 'video-card missing';
+  card.innerHTML = `
+    <strong></strong><div class="vc-meta"></div><p></p>
+    <div class="row">
+      <button class="secondary retry" hidden><svg class="icon"><use href="#sync"/></svg>Réessayer</button>
+      <button class="secondary open"></button>
+      <button class="secondary local">Importer la vidéo…</button>
+      <button class="subtle audio">Ajouter le MP3 seul</button>
+    </div>
+    <div class="error" role="alert"></div>`;
+  card.querySelector('strong').textContent = data.message;
+  const youtube = data.site === 'YouTube';
+  card.querySelector('.vc-meta').textContent = youtube ? data.title || data.url : data.url.split('?')[0];
+  card.querySelector('p').textContent = data.help || ('Enregistrez la vidéo depuis ' + data.site +
+    ' puis importez-la ici pour la convertir. Le fichier original sera conservé.');
+  const retry = card.querySelector('.retry');
+  retry.hidden = !youtube;
+  retry.onclick = () => doAnalyse(data.url);
+  card.querySelector('.local').hidden = youtube;
+  const open = card.querySelector('.open');
+  open.textContent = 'Ouvrir ' + data.site;
+  open.onclick = () => pywebview.api.open_link(data.url);
+  const resolve = audio => editMedia(async () => {
+    const result = await pywebview.api.resolve_media(data.index, audio);
+    if (!result) return;
+    if (result.error) {
+      card.querySelector('.error').textContent = result.error;
+      return;
+    }
+    card.remove();
+    addVideoCard(result.info);
+    return true;
+  });
+  card.querySelector('.local').onclick = () => resolve(false);
+  card.querySelector('.audio').hidden = !data.audio;
+  card.querySelector('.audio').onclick = () => resolve(true);
+  card.querySelectorAll('button').forEach(btn => btn.disabled = isBusy());
+  byId('missing-media').append(card);
+  byId('empty').hidden = true;
+}
+
+function removeVideoCard(index) {
+  videoInfos.splice(index, 1);
+  byId('video-cards').children[index].remove();
+  updateControls();
+}
+
+function markMediaCompleted(index) {
+  const info = videoInfos[index];
+  const card = byId('video-cards').children[index];
+  info.completed = true;
+  card.classList.add('completed');
+  card.querySelector('.q-grid')?.remove();
+  const label = card.querySelector('.completion');
+  label.querySelector('small').textContent = info.formats[info.sel || 0].label;
+  label.hidden = false;
+}
+
+function addVideoCard(info) {
+  videoInfos.push(info);
+  const card = document.createElement('article');
+  card.className = 'video-card';
+  card.innerHTML = `
+    <div class="vc-top">
+      <div class="vc-info">
+        <div class="vc-title"></div>
+        <div class="vc-meta"></div>
+        <div class="completion" hidden>Téléchargement terminé <small></small></div>
+      </div>
+      <button class="subtle remove-media">Retirer</button>
+    </div>
+    <div class="q-grid" role="group" aria-label="Qualité"></div>`;
+
+  // Keep external titles and metadata out of the HTML parser.
+  const title = card.querySelector('.vc-title');
+  title.textContent = title.title = info.title || info.url;
+  const remove = card.querySelector('.remove-media');
+  remove.disabled = isBusy();
+  remove.setAttribute('aria-label', 'Retirer ' + title.textContent + ' de la liste');
+  remove.onclick = () => editMedia(async () => {
+    const idx = videoInfos.indexOf(info);
+    if (idx < 0 || !await pywebview.api.remove_media(idx)) return;
+    removeVideoCard(idx);
+    return true;
+  });
+  card.querySelector('.vc-meta').textContent = [info.channel, info.dur, info.views].filter(Boolean).join(' · ');
+  if (info.thumb_url) {
+    const img = new Image();
+    img.className = 'vc-thumb';
+    img.alt = '';
+    img.loading = 'lazy';
+    img.onerror = () => img.remove();
+    img.src = info.thumb_url;
+    card.querySelector('.vc-top').prepend(img);
+  }
+  info.formats.forEach((format, fi) => {
+    const btn = document.createElement('button');
+    btn.className = 'q-btn';
+    btn.disabled = isBusy();
+    btn.setAttribute('aria-pressed', fi === (info.sel || 0));
+    btn.textContent = format.label;
+    if (format.size) {
+      const size = document.createElement('span');
+      size.className = 'q-size';
+      size.textContent = format.size;
+      btn.append(size);
+    }
+    btn.onclick = () => {
+      selectButton(btn);
+      info.sel = fi;
+      pywebview.api.set_quality(videoInfos.indexOf(info), fi);
+    };
+    card.querySelector('.q-grid').append(btn);
+  });
+  byId('video-cards').append(card);
+  if (info.completed) markMediaCompleted(videoInfos.length - 1);
+  byId('results-count').textContent = videoInfos.length;
+  byId('empty').hidden = true;
+}
+
+async function doImportXlsx() {
+  if (isBusy()) return;
+  const res = await pywebview.api.import_xlsx();
+  if (!res) return;
+  const error = res.error || (!res.count && 'Aucun lien valide dans ce fichier.');
+  const el = byId('xlsx-status');
+  el.dataset.filename = res.filename || '';
+  xlsxYouTube = res.youtube_count || 0;
+  byId('xlsx-section').classList.remove('completed');
+  if (error) el.textContent = error;
+  else updateXlsxCount(res.count);
+  el.classList.toggle('error', !!error);
+  byId('xlsx-section').hidden = false;
+  byId('xlsx-quality-grid').hidden = byId('dl-xlsx-btn').hidden = !!error;
+  updateControls();
+  byId('xlsx-section').scrollIntoView({block:'nearest'});
+}
+
+function updateXlsxCount(count, finishedYouTube = false) {
+  xlsxRemaining = count;
+  if (finishedYouTube) xlsxYouTube--;
+  const el = byId('xlsx-status');
+  if (!count) {
+    byId('xlsx-section').classList.add('completed');
+    byId('xlsx-quality-grid').hidden = byId('dl-xlsx-btn').hidden = true;
+    el.textContent = el.dataset.filename;
+    const label = document.createElement('span');
+    label.className = 'completion';
+    label.textContent = 'Téléchargement terminé';
+    el.append(label);
+    return;
+  }
+  el.textContent = el.dataset.filename + ' · ' + count + (count > 1 ? ' liens' : ' lien');
+}
+
+function removeXlsx() {
+  byId('xlsx-section').hidden = true;
+  updateControls();
+}
+
+function doDownload() {
+  if (!isBusy() && pendingCount(true)) pywebview.api.download_all();
+}
+
+function doDownloadXlsx() {
+  if (!isBusy()) pywebview.api.download_xlsx();
+}
+
+function onDownloadStarted(total) {
+  clearTimeout(progressTimer);
+  hadErrors = false;
+  downloading = true;
+  updateControls();
+  setStatus('Téléchargement en cours…');
+  byId('bottom-progress').classList.remove('complete');
+  setProgress({index:1, total, percent:0, stage:'Préparation', indeterminate:true});
+  byId('bottom-progress').hidden = false;
+}
+
+function onDownloadDone(result) {
+  downloading = false;
+  updateControls();
+  if (result?.paused) {
+    setStatus(result.paused + (result.paused === 1 ? ' fichier YouTube en attente' : ' fichiers YouTube en attente'));
+    return;
+  }
+  setStatus('Téléchargement terminé');
+  if (hadErrors) return;
+  const progress = byId('bottom-progress');
+  progress.classList.add('complete');
+  setProgress({percent:100, stage:'Téléchargement terminé'});
+  progress.hidden = false;
+  progressTimer = setTimeout(() => progress.hidden = true, 1800);
+}
+
+function setProgress({index, total, percent, stage, detail, indeterminate}) {
+  const progress = byId('bottom-progress');
+  const track = progress.querySelector('.progress-track');
+  const pct = Math.max(0, Math.min(percent, 100));
+  const item = total > 1 ? 'Fichier ' + index + '/' + total : '';
+  const unknown = indeterminate && !pct;
+  progress.classList.toggle('pending', !!indeterminate);
+  progress.querySelector('.progress-number').classList.toggle('unknown', unknown);
+  byId('progress-percent').textContent = pct;
+  byId('progress-item').textContent = item;
+  byId('progress-detail').textContent = detail || '';
+  if (byId('progress-stage').textContent !== stage) byId('progress-stage').textContent = stage;
+  byId('bottom-progress-fill').style.width = pct + '%';
+  if (unknown) track.removeAttribute('aria-valuenow');
+  else track.setAttribute('aria-valuenow', pct);
+  track.setAttribute('aria-valuetext', [stage, item, unknown ? '' : pct + ' %'].filter(Boolean).join(', '));
+}
+
+function setStatus(txt) {
+  const status = byId('status-text');
+  status.parentElement.classList.toggle('error', hadErrors);
+  status.textContent = status.title = hadErrors && !analysing && !downloading ? 'Erreur dans le journal' : txt;
+}
+
+function toggleLog(open = byId('log-box').hidden) {
+  const log = byId('log-box');
+  byId('journal-btn').setAttribute('aria-expanded', open);
+  log.hidden = !open;
+  if (open) log.scrollTop = log.scrollHeight;
+}
+
+function appendLog(line) {
+  const log = byId('log-box');
+  const div = document.createElement('div');
+  div.className = line.includes('✓') ? 'log-ok' : line.includes('✗') ? 'log-err' : '';
+  div.textContent = line;
+  log.append(div);
+  if (div.className === 'log-err') {
+    hadErrors = true;
+    toggleLog(true);
+  }
+  if (!log.hidden) log.scrollTop = log.scrollHeight;
 }
 
 function checkForUpdatesSilently() {
@@ -679,107 +1031,70 @@ function checkForUpdatesManual() {
 
 function onUpdateCheckStarted(result) {
   if (result && result.manual) {
-    showUpdateToast('Recherche de mise à jour…', false, false);
+    showUpdateToast('Recherche de mise à jour…');
   }
 }
 
 function onUpdateCheckResult(result) {
   if (!result || !result.manual) return;
   if (result.state === 'up_to_date') {
-    showUpdateToast('Gandalf OSINT est à jour.', false, false);
+    showUpdateToast('Gandalf OSINT est à jour.');
   } else if (result.state === 'error') {
-    showUpdateToast(result.message || 'Recherche de mise à jour impossible.', false, false);
+    showUpdateToast(result.message || 'Recherche de mise à jour impossible.');
   }
 }
 
 function onUpdateAvailable(result) {
-  updateInfo = result;
-  const version = result && result.latest_version ? result.latest_version : '';
-  showUpdateToast('Mise à jour ' + version + ' disponible. Téléchargement…', false, false);
+  showUpdateToast('Mise à jour ' + result.latest_version + ' disponible.');
 }
 
 function onUpdateDownloadStarted(result) {
-  const version = result && result.latest_version ? ' ' + result.latest_version : '';
-  showUpdateToast('Téléchargement de la mise à jour' + version + '…', true, false);
+  showUpdateToast('Téléchargement de la mise à jour ' + result.latest_version + '…', true);
 }
 
 function onUpdateDownloadProgress(result) {
-  const pct = result && result.percent ? result.percent : 0;
-  const suffix = pct ? ' ' + pct + '%' : '';
-  showUpdateToast('Téléchargement de la mise à jour…' + suffix, true, false);
+  showUpdateToast('Téléchargement de la mise à jour… ' + result.percent + ' %', true);
 }
 
 function onUpdateDownloadDone(result) {
-  if (result && result.state === 'ready') {
-    const version = result.latest_version ? ' ' + result.latest_version : '';
-    showUpdateToast('Mise à jour' + version + ' prête.', true, true);
-    showUpdateInstallButton(version);
-  } else if (result && result.state === 'error') {
-    showUpdateToast(result.message || 'Téléchargement de la mise à jour impossible.', false, false);
+  if (result?.state === 'ready') {
+    const btn = byId('update-install-btn');
+    btn.textContent = 'Installer la mise à jour' + (result.latest_version ? ' ' + result.latest_version : '');
+    btn.hidden = false;
+    btn.disabled = isBusy();
+    byId('update-check-btn').hidden = true;
+    showUpdateToast('Mise à jour prête à installer.');
+  } else if (result?.state === 'error') {
+    showUpdateToast(result.message || 'Téléchargement de la mise à jour impossible.');
   }
-}
-
-function showUpdateInstallButton(versionSuffix) {
-  const btn = document.getElementById('update-install-btn');
-  btn.textContent = '↻ Installer la mise à jour' + (versionSuffix || '');
-  btn.style.display = 'flex';
-  btn.disabled = false;
 }
 
 async function installUpdateNow() {
-  const action = document.getElementById('update-toast-action');
-  const bottomBtn = document.getElementById('update-install-btn');
-  action.disabled = true;
-  action.textContent = 'Installation…';
-  bottomBtn.disabled = true;
-  bottomBtn.textContent = '↻ Installation…';
-  const result = await pywebview.api.install_update_now();
-  if (!result || result.state === 'installing') {
-    showUpdateToast('Installation de la mise à jour…', true, false);
-    return;
+  const btn = byId('update-install-btn');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Installation…';
+  try {
+    const result = await pywebview.api.install_update_now();
+    if (result?.state === 'installing') return;
+    showUpdateToast(result?.message || 'Installation automatique impossible.');
+  } catch (e) {
+    showUpdateToast('Installation impossible. ' + e.message);
   }
-  action.disabled = false;
-  action.textContent = 'Installer';
-  bottomBtn.disabled = false;
-  bottomBtn.textContent = '↻ Installer la mise à jour';
-  showUpdateToast(result.message || 'Installation automatique impossible.', true, false);
+  btn.disabled = false;
+  btn.textContent = label;
 }
 
 function onUpdateInstalling() {
-  showUpdateToast('Fermeture et installation de la mise à jour…', true, false);
+  showUpdateToast('Fermeture et installation de la mise à jour…', true);
 }
 
-function setProgress(pct) {
-  const v = Math.min(pct, 100);
-  document.getElementById('bottom-progress-fill').style.width = v+'%';
-}
-function setStatus(txt) {
-  document.getElementById('status-text').textContent = txt;
-  document.getElementById('dl-status-text').textContent = txt;
-}
-function showToast() {
-  const t = document.getElementById('toast');
-  t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 3500);
-}
-function showUpdateToast(message, persist, actionable) {
-  const t = document.getElementById('update-toast');
-  const action = document.getElementById('update-toast-action');
-  document.getElementById('update-toast-text').textContent = message;
-  action.style.display = actionable ? 'block' : 'none';
-  action.disabled = false;
-  action.textContent = 'Installer';
-  t.classList.add('show');
-  if (!persist) setTimeout(() => t.classList.remove('show'), 4500);
-}
-function appendLog(line) {
-  const el = document.getElementById('log-box');
-  el.classList.add('visible');
-  const div = document.createElement('div');
-  div.className = line.includes('✓') ? 'log-ok' : line.includes('✗') ? 'log-err' : '';
-  div.textContent = line;
-  el.appendChild(div);
-  el.scrollTop = el.scrollHeight;
+function showUpdateToast(message, persist = false) {
+  const t = byId('update-toast');
+  clearTimeout(updateTimer);
+  t.textContent = message;
+  t.hidden = false;
+  if (!persist) updateTimer = setTimeout(() => t.hidden = true, 4500);
 }
 </script>
 </body>

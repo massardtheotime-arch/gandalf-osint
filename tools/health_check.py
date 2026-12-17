@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import downloader_app as app  # noqa: E402
@@ -24,6 +25,8 @@ SAMPLES = [
     ("Instagram post", "https://www.instagram.com/p/DciTNggDWZX"),
     ("Instagram reel", "https://www.instagram.com/reels/DcpT69wAGXH/"),
     ("Instagram carousel", "https://www.instagram.com/p/DbTUIqOjAWb/"),
+    ("TikTok vertical", "https://www.tiktok.com/@litte_nature/video/7612341541704666390"),
+    ("Telegram", "https://t.me/wetruegun/323"),
 ]
 COOKIE_SAMPLE = "https://www.instagram.com/p/DciTNggDWZX"
 
@@ -35,6 +38,19 @@ print(len(jar), sum(1 for k in jar if 'instagram.com' in k.domain))
 """
 
 
+def verify_output(api, info, expect_photos=False):
+    path = Path(api._last_file) if api._last_file else None
+    if not path or not path.is_file() or not path.stat().st_size or path.suffix in (".part", ".ytdl"):
+        raise ValueError("fichier final absent ou incomplet")
+    if expect_photos:
+        from PIL import Image
+        with Image.open(path) as image:
+            image.verify()
+    elif info.formats[info.sel]["badge"] != "VIDÉO" or not api._has_video(str(path), strict=True):
+        raise ValueError("piste vidéo absente ou illisible (vérifier ffprobe)")
+    return path
+
+
 def check(label, url, browser=""):
     out = tempfile.mkdtemp(prefix="gandalf-health-")
     try:
@@ -44,12 +60,16 @@ def check(label, url, browser=""):
         api.transcode_mode = "none"
         api._fetch_all([url])
         if not api._video_infos:
+            if any(info and info.formats and info.formats[0]["audio"]
+                   for _, info in api._unavailable):
+                return False, "audio seul, aucune piste vidéo"
             return False, "analyse: aucun résultat"
         total = len(api._video_infos)
+        files = set()
         for n, info in enumerate(api._video_infos, 1):
             api._run(n, info, total)
-        files = [f for f in os.listdir(out) if os.path.getsize(os.path.join(out, f)) > 0]
-        if len(files) < total:
+            files.add(verify_output(api, info, expect_photos=label == "Instagram carousel"))
+        if len(files) != total or set(Path(out).iterdir()) != files:
             return False, f"{len(files)} fichier(s) pour {total} élément(s)"
         return True, f"{len(files)} fichier(s)"
     except Exception as e:
